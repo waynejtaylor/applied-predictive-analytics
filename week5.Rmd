@@ -1,0 +1,703 @@
+---
+title: "Week 5: Endogeneity"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+# header-includes:
+# - \usepackage{tikz}
+# - \usepackage{pgfplots}
+---
+
+## Today's objectives
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+```
+
+Overview of endogeneity
+
+Instrumental variables and two stage least squares (2SLS)
+
+Practice with political ad spend analysis
+
+## What is endogeneity?
+
+A variable is **endogenous** if it is correlated with the error term.
+
+More simply: *something* is related to $y$ and $X$, but is not in your model.
+
+Endogeneity manifests itself in a variety of ways:
+
+- Omitted variable bias
+
+- Simultaneous equation bias
+
+- Sample selection bias (we saw this already with the Heckman selection model)
+
+- Measurement error bias
+
+## Common solutions
+
+For cross-sectional data (one observation per unit):
+
+- instrumental variables (today)
+
+- regression discontinuity (next week)
+
+For panel data (multiple observations per unit):
+
+- fixed effects, sometimes (next week)
+
+For both: randomization
+
+## Omitted variable bias
+
+Leaving out relevant variables leads to **omitted variable bias**.
+
+The omitted variable is correlated with both the dependent variable $y$ and one or more of the independent variables in $X$.
+
+Controlling for omitted variable bias is necessary if parameters are intended to be given a casual interpretation.
+
+This is why sometimes analysts throw in many variables: there is sometimes more harm from omitting variables.
+
+## Simple example: golfers with heart disease
+
+Suppose you want to run a logistic regression that predicts the probability of being diagnosed with heart disease (where $y$ is a 1/0 indicator) based on the amount of golfing from an individual ($x$ = hours of golf per week).
+
+Your model is:
+
+$$
+\Pr(y =1)= \frac{\exp(\beta_0 + \beta_1x)}{1 + \exp(\beta_0 + \beta_1x)}
+$$
+
+You get an estimate of $\beta_1$, which is positive and significant.
+
+## What's the problem?
+
+This suggests that more golf might be leading to a greater risk of heart disease.
+
+The problem is, there is another important variable, **age**, that is a more likely suspect of heart disease.
+
+Age is positively correlated with the amount of golf played *and* the likelihood of heart disease.
+
+This omitted variable will bias the $\beta_1$ coefficient upwards.
+
+## Dumb headline
+
+**Risk of Injury in Golf is Higher than in Rugby**
+
+"Golf is generally considered a safe sport with a low risk of injury. The latest findings by Golfsupport.com, however, reveal that golf is not as low-risk as commonly thought. Furthermore, a review of literature on golf-related injuries unveils that the severity of injury is often underestimated."
+
+## Simulate in `R` to see
+
+Remember, we may never observe this level of detail in the real world.
+
+However, we can simulate data to see how the correlated variables will mess up the model coefficient estimates.
+
+$y$ is whether or not the person has been diagnosed with heart disease
+
+$x$ is hours played
+
+$z$ is the omitted variable, age
+
+## Generate multivariate data
+
+```{r}
+library(mvtnorm)
+n = 1000
+
+#average hours played is 5, average age is 45
+set.seed(1);xz = rmvnorm(n,mean = c(5,45),
+            sigma  = matrix(c(18,15,15,25),2))
+
+#hours played cannot be negative
+xz[xz[,1] < 0,1] = 0
+
+#confirm positive correlation
+cor(xz)
+```
+
+## Create $y$ using binomial distribution
+
+This represents the "true" model in the population, what you will be trying to estimate
+
+```{r}
+#population intercept, hours effect, age effect
+beta = c(-7,0,.12)
+
+X = cbind(1,xz)
+Xbeta = X%*%beta
+pr_y = exp(Xbeta)/(1+exp(Xbeta))
+y    = rbinom(n,1,pr_y) 
+```
+
+## Estimate the models
+
+```{r}
+#separate out variables for the model estimation
+hours = X[,2] #x
+age   = X[,3] #z
+
+#your biased model (notice age (z) is omitted)
+reg_ovb = glm(y ~ hours,family=binomial)
+
+#true model (but we don't observe age)
+reg_true = glm(y ~ hours + age,family=binomial)
+```
+
+## Compare the impact
+
+Your model (when age is omitted):
+```{r,echo=FALSE,warning=FALSE}
+tidy(reg_ovb) %>% mutate_at(-1,round,3) %>% select(1,2,5)
+```
+
+True model (when age is included):
+```{r,echo=FALSE}
+tidy(reg_true) %>% mutate_at(-1,round,3) %>% select(1,2,5)
+```
+
+## Direction of bias
+
+$y$: dependent variable
+
+$x$: independent variable
+
+$z$: omitted variable
+
+cor($z$,$y$) | cor($x$,$z$) > 0 | cor($x$,$z$) < 0 
+------|---|-----
++ | positive | negative
+- | negative | positive
+
+"positive" means that the coefficient estimate for $x$ will be too high.
+
+## More formally
+
+The population model is $y = \beta_0 + \beta_1x + \beta_2z + \varepsilon$
+
+But the relationship between $x$ and $z$ is $z = \delta_0 + \delta_1x + \eta$
+
+When we omit $z$ from the first equation, we end up with bias:
+
+$$
+\begin{aligned}
+y &= \beta_0 + \beta_1x + \beta_2(\delta_0 + \delta_1x + \eta) + \varepsilon\\
+&= (\beta_0 + \beta_2\delta_0) + (\beta_1 + \beta_2\delta_1)x + (\varepsilon + \beta_2\eta)
+\end{aligned}
+$$
+
+## In practice
+
+When conducting an analysis, step back and think if there are any other reasonable explanations that could explain the supposed relationship between $y$ and $X$.
+
+While including irrelevant variables has its own problems (larger standard errors), usually the consequences are greater when key variables are omitted.
+
+## One solution to endogeneity: instrumental variables (IV)
+
+Remember, a regression only measures the magnitude of association, and speaks nothing about the direction of causation (is it $y \sim X$ or $X \sim y$?).
+
+That being said, the instrumental variable approach is designed to obtain *consistent*  estimate of $\beta$, meaning converging to the true values with more data.
+
+This method is widely used in econometrics, but is conceptually difficult and easily misused.
+
+## A simple example with one $x$ variable
+
+Our goal is to estimate the conditional mean:
+
+$$
+\mathbb{E}[y|X] = \beta x
+$$
+
+$\beta$ tells us the change in the conditional mean given an *exogenous* change in $x$.
+
+Example: what income can be expected ($y$) by an increase in schooling ($x$)?
+
+- If a law is passed to increase minimum age at which a student leaves school, the change is exogenous
+
+- If the individual decides to pursue school because of the anticipated change in income, the relationship between $y$ and $X$ is no longer exogenous
+
+## OLS regression
+
+Our OLS model is specified as:
+
+$$
+y = \beta x + \varepsilon
+$$
+
+When, we run the regression, we will get $\hat{\beta}$, our estimate of $\beta$
+
+The assumption of the model is that $x$ is not correlated with the error term $\varepsilon$
+
+## The ideal scenario
+
+The only effect of $x$ on $y$ is through $\beta$, and there is no association between $x$ and $\varepsilon$
+
+$$
+\begin{aligned}
+x & \rightarrow y \\
+  & \nearrow \\
+\varepsilon
+\end{aligned}
+$$
+
+## The problem: correlated errors
+
+In some situations there is a correlation between the errors and regressors.
+
+
+$$
+\begin{aligned}
+x & \rightarrow y \\
+\uparrow  & \nearrow \\
+\varepsilon
+\end{aligned}
+$$
+
+In our example income, $y$, regressed on education, $x$:
+
+- There may be other factors that determine both income and education, such as *ability*
+
+- Those with more ability will likely pursue more education, and will likely earn more income
+
+- The implication is that it really has nothing to do with education (just like in our golf example it had nothing to do with frequency of play)
+
+## Consequences of correlation between $x$ and $\varepsilon$
+
+Higher levels of $x$ now have two effects on $y$:
+
+1) Direct effect via $\beta$x
+
+2) Indirect effect via $\varepsilon$ affecting $x$, which in turn affects $y$
+
+The goal of regression is to estimate the direct effect, $\beta$.
+
+But now $\hat{\beta}$ will combine both effects:
+
+$$
+\frac{dy}{dx} = \beta + \frac{d\varepsilon}{dx}
+$$
+Notice how the estimate is biased, unless there is no association between $x$ and $\varepsilon$
+
+## Instrumental variables
+
+What is needed is a method to generate exogenous variation in $x$
+
+An obvious solution is through an experiment, but oftentimes this is impossible
+
+- e.g., randomly assigning "more education" to some individuals and "less education" to others and determine the impact on income
+
+An **instrumental variable** impacts $x$, but does not directly impact $y$
+
+## Properties of instruments
+
+The instrument, $z$, influences $y$, but only *through* $x$
+
+$$
+\begin{aligned}
+z \rightarrow x & \rightarrow y \\
+\uparrow  & \nearrow \\
+\varepsilon
+\end{aligned}
+$$
+
+To be a valid instrument, $z$ **must**:
+
+1) Uncorrelated with $\varepsilon$
+
+2) Correlated with $x$
+
+## Example for schooling
+
+It is not always easy to find instruments:
+
+In our example of income versus education, one potential instrument is **proximity to a college**
+
+- Proximity to a university is unlikely to directly influence an individual's future income ($y$)
+
+- Proximity is also unlikely to be correlated with ability (that is, uncorrelated with $\varepsilon$)
+
+- But, individuals closer to universities may be more likely to attend college (correlated with education, $x$)
+
+## Another example: demand for flights
+
+How to estimate airline ticket demand, $y$, as a response to ticket price, $x$?
+
+Prices are determined by demand, so prices do not vary exogenously.
+
+What is correlated with the price of a flight, but will not directly affect demand?
+
+An obvious candidate is something that influences market supply: perhaps cost of fuel?
+
+- The cost of fuel will influence the *price of the ticket*
+
+- But *demand for flights* is unlikely to be *directly* related to the cost of jet fuel
+
+## 2SLS estimation
+
+Once an instrument, $z$, has been identified use **two-stage least squares** to get an unbiased estimate of $\beta$:
+
+1) Run a regression of $x$ onto $z$, and then obtain $\hat{x}$
+
+2) Run a regression of $y$ onto $\hat{x}$, rather than $x$, to get $\hat{\beta}_{2SLS}$
+
+Note this does not necessarily generalize to non-linear models. You will need to read an econometrics textbook for more details (e.g., Cameron and Trivedi)
+
+## Example
+
+Suppose at the population level we have the following:
+
+$$
+\begin{aligned}
+y &= .5x + \varepsilon\\
+x &= z + \eta
+\end{aligned}
+$$
+
+Both error terms $\varepsilon$ and $\eta$ are normally distributed with zero mean and variance 1.
+
+But the error terms are correlated, say with correlation of .8
+
+## Simulated data
+
+```{r}
+library(mvtnorm) #to simulate correlated variables
+n = 10000        #observations
+z = rnorm(n,2,1) #made up data
+errors = rmvnorm(n,c(0,0),
+                 sigma = matrix(c(1,.8,.8,1),2))
+#check correlation with cor(errors)
+
+epsilon = errors[,1]
+eta     = errors[,2]
+
+beta = .5
+x = z + eta
+y = beta*x + epsilon
+```
+
+## OLS vs 2SLS
+
+```{r}
+#Linear regression of y against x alone
+ols = lm(y ~ x)
+
+#2SLS using our instrument z
+stage1 = lm(x ~ z)
+xhat   = predict(stage1)
+
+stage2 = lm(y ~ xhat)
+```
+
+## Compare estimates of $\hat{\beta}$
+
+Recall the true $\beta = .5$
+
+Notice that the regular OLS results in an upward bias in the estimate, while 2SLS corrects for it.
+
+```{r,echo=FALSE}
+ols_out    = coef(summary(ols))[2,1:2]
+stage2_out = coef(summary(stage2))[2,1:2]
+
+data.frame(OLS = round(ols_out,3),
+           IV  = round(stage2_out,3))
+
+```
+
+## Takeaways on IV estimation
+
+IV estimation can result in loss of efficiency (meaning larger standard errors), especially when you have a **weak** instrument.
+
+- "weak" means that the instrument $z$ is not correlated very much with the variable $x$
+
+There is no way to "test" whether or not an instrument is valid. It is based on argument alone.
+
+I recommend being aware of this approach but using it cautiously.
+
+- Don't try to force IV estimation with a weak instrument, it may be better to find natural experiments
+
+- For example, was some law recently passed that "shocked" the system?
+
+# IV Example: Ad Spend in Presidential Elections
+
+## The scenario
+
+You work as a political analyst and your boss asks the following:
+
+Does advertising spend influence presidential election outcomes?
+
+Why do we care?
+
+- Advertising is expensive, why spend money on ads if they don't do anything
+
+- If it is effective, we can predict *how much* will need to be spent to overtake the opponent
+
+- Bigger policy issues: if there is an effect, should there be spending caps to prevent "buying" campaigns?
+
+## The data
+
+You are trying to model the relationship between ad spend and the additional number of votes a candidate receives across each of the 1,596 counties in America
+
+$y$: difference in total number of votes for a candidate (versus the opponent)
+
+- positive numbers mean the candidate received more votes
+
+$X$: amount that candidate spent on advertising
+
+Other potential controls (not used here):
+
+- age distribution, average salary, unemployment rates, weather
+
+## The endogeneity issue
+
+**Problem**: the amount spent on advertising in a particular county may be related to how many extra votes a candidate thinks they will receive in that location
+
+In other words, the amount spent does not vary **exogenously** across counties
+
+## More specifically
+
+A candidate probably spends less on advertising in areas where they think they have a huge advantage
+
+- This strategic information may be unobserved to you, the analyst
+
+- The impact: you see relatively low spend in counties where the difference in votes is relatively high, and relatively high spend in counties that create a relatively small difference in votes
+
+- Your regression will lead you to believe the advertising is *ineffective*: more spend leads to a smaller difference in votes
+
+## The ideal instrument
+
+We need something, $z$, that influences the decision of how much a candidate advertises, $x$, **but does not affect** the voter decisions, $y$ 
+
+What about the price of advertising?
+
+Voters don't care about the price of advertising when selecting a candidate, this only influences their decision *through* how much a candidate advertises 
+
+- This could work, but not if prices are influenced by candidate demand in competitive markets
+
+- Or another problem: large campaigns may actually have negotiating powers over the price, so price is not always exogenous
+
+## Modified solution
+
+Use the *prior year's* advertising prices by media market
+
+- Since no elections are held during odd years, advertising prices in these years are free from political campaign effects
+
+- E.g. presidential election in 2016 uses prices from 2015 
+
+Note that a "media market" is essentially one county
+
+## This has been done
+
+![ ](adeffectelections.png)
+
+## The data
+
+```{r,echo=FALSE,eval=FALSE}
+set.seed(1)
+n      = 1596
+lyprice = rnorm(n,3.5,1.4)     #iv: last year prices by county per 1,000 impressions
+lyprice [lyprice<.05] = .05   #minumum price 
+Sigma = matrix(c(400,-26,-26,2),2)
+# cov2cor(Sigma) #check correlations
+errors = rmvnorm(n,c(0,0),Sigma)
+
+epsilon = errors[,1]
+eta     = errors[,2]
+
+adSpend  = 30 + -.5*lyprice + eta   #Each additional dollar in ad cost leads to 30 cents less in ad spend
+voteDiff = -10 + 1.5*adSpend + epsilon #Each additional dollar spent on ads leads to 1.5 more votes
+
+#voteDiff: difference between number of votes the candidate received vs. the opponent
+#adSpend: in hundreds of dollars, how much did the candidate spend on ad campaigns
+#prices:  ad cost (per one hundred impressions)
+election = data.frame(county = 1:n,voteDiff,adSpend,lyprice)
+
+save(election,file = "data/election.Rdata")
+```
+See *data/election.Rdata*
+
+*county*: county ID from 1 to 1,596
+
+*voteDiff*: difference between votes for the candidate of interest and the opponent
+
+*adSpend*: amount spent by the candidate on ads in that county (in hundreds of dollars)
+
+*lyprice*: the instrument, *last year's* price of ads in this county (per 100 impressions)
+
+## Load the data and investigate
+
+```{r,echo=FALSE,message=FALSE}
+load('data/election.rdata')
+
+ggplot(election,aes(x=voteDiff)) + geom_histogram(fill="dodgerblue") + theme_bw(15) + 
+  xlab("Candidate Votes Minus Opponent Votes") + ylab("")
+```
+
+## `voteDiff ~ adSpend`
+
+```{r,echo=FALSE,message=FALSE}
+ggplot(election,aes(x=adSpend,y=voteDiff)) + geom_point() + theme_bw(15)+
+  xlab("Amount Spent on Ads (in hundreds of $)") + ylab("Candidate Votes - Opponent Votes") + 
+  stat_smooth(method = "lm",se = FALSE)
+```
+
+## Best fit line
+
+```{r,echo=FALSE}
+reg1 = lm(voteDiff ~ adSpend,election)
+
+tidy(reg1) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+What does this mean?
+
+## Now do 2SLS using price information
+
+```{r}
+#first stage of adSpend against last year's ad prices
+fs   = lm(adSpend ~ lyprice,election)
+election$adSpendHat = predict(fs)
+
+ss = lm(voteDiff ~ adSpendHat,election)
+```
+
+```{r,echo=FALSE}
+tidy(ss) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## Use the model
+
+For an upcoming election, you have poll data to show how far behind your candidate is in three important counties:
+
+```{r,eval=FALSE,echo=FALSE}
+poll = data.frame(county = c(54,188,529),
+                  pollVoteDiff = c(-50,-26,-30))
+save(poll,file="data/poll.Rdata")
+```
+
+```{r}
+load("data/poll.Rdata")
+poll
+```
+
+How much do you need to spend on ads in these 3 counties to ensure a win?
+
+## Using the model
+
+```{r}
+round(coef(ss),2)
+```
+
+Generally, you lag behind this candidate by about 13 votes (based on the intercept), and each additional dollar spent gets you about 1.6 more votes.
+
+You need to know how much to spend to make `voteDiff = 0`, and then spend slightly more.
+
+## Example with county #54
+
+In county #54, the polls suggest you lag by 50 votes.
+
+This means you need to pick an `adSpendhat` value such that
+
+$$
+\begin{aligned}
+-50 - 13.20 + 1.61 \text{adSpendhat} &\ge 0 \\
+1.61 \text{adSpendhat} &\ge 63.20 \\
+\text{adSpendhat} &\ge \frac{63.20}{1.61} \\
+\text{adSpendhat} &\ge 39.25
+\end{aligned}
+$$
+That means for county #54, you are looking at $3,925 in additional ad spend for your candidate to take the lead.
+
+## One problem...
+
+These are point estimates.
+
+Ideally, we would look at a 95% prediction interval to see where the lower bound exceeds 0.
+
+Since prediction intervals change with $x$, just try some values.
+
+## Setting up the data
+
+```{r}
+n           = 100 #points to predict
+ind         = rep(1:3,each = n)
+poll        = poll[ind,] #repeat rows for predictions
+adSpendHat  = rep(seq(1,150,length.out = n),times=3)
+regPred     = predict(ss,data.frame(adSpendHat),
+                      interval = "prediction")
+
+poll = poll %>% mutate(
+  deltaSpend  = adSpendHat, 
+  voteDiffHat = pollVoteDiff + regPred[,1],
+  voteDiffLB  = pollVoteDiff + regPred[,2],
+  voteDiffUB  = pollVoteDiff + regPred[,3])
+```
+
+## Without prediction intervals
+
+```{r,echo=FALSE}
+ggLead = ggplot(poll,aes(x = deltaSpend,color=as.factor(county),fill=as.factor(county))) + theme_bw(15) +
+  geom_line(aes(y=voteDiffHat),size = 1) +
+  geom_hline(yintercept = 0,size = 1) +
+  ylab("Predicted Candidate Advantage") +
+  xlab("Additional Ad Spend (in Hundreds of Dollars)") + 
+  ggtitle("Incremental Ad Spend by County to Gain Lead") +
+  scale_color_discrete(name="County") + 
+  coord_cartesian(xlim=c(1,150))
+ggLead
+```
+
+## With prediction intervals...
+
+```{r,echo=FALSE}
+#get first delta spend where the LB impact is greater than zero
+LBcutoff = poll %>% group_by(county) %>% summarise(minInd = min(which(voteDiffLB > 0)))
+LBcutoff$minInd = LBcutoff$minInd + c(0:2)*n
+
+ggLead + geom_ribbon(aes(ymin = voteDiffLB,ymax = voteDiffUB),alpha = .2) +
+  scale_fill_discrete(name="County") + 
+  geom_vline(xintercept = poll[LBcutoff$minInd,"deltaSpend"],
+             color = unique(ggplot_build(ggLead)$data[[1]]["fill"])[,1]) #needed to Google this one
+  
+```
+
+## IV Recap
+
+2SLS is a very popular way to deal with endogeneity
+
+In spirit, the goal is to use the instrument $z$, to create exogenous shocks to $X$, which are then used to get the correct relationship to $y$
+
+In general, the validity of an instrument cannot be tested, you rely on argument alone
+
+The hardest part is figuring out which instrument is reasonable
+
+## Preferred solution to endogeneity: experiments
+
+Sometimes the easiest way to fix endogeneity is through an experiment
+
+In marketing this is typically done with A/B testing
+
+More generally: create a controlled environment, where the only difference is the variable of interest
+
+- This helps ensures that any difference in the dependent variable is due to the variation in the experiment
+
+Of course, the whole reason that we still talk about 2SLS etc., is because in many situations it is impossible to create an experiment
+
+- Randomly send some people to school, or randomly make people play golf, etc.
+
+## Takeaways
+
+Being a good analyst is more than just running models
+
+You have to be able to step back and look at the analysis to see what traps might be out there which can throw off your estimates
+
+In observational data, endogeneity is by far the biggest problem
+
+ - This is essentially what is keeping economists employed
+ 
+ - More relevant to you, this is the easiest way to make an analyst look bad and have a manager lose trust in the model development process
+ 
+Unfortunately, this part is least intuitive and takes the most practice

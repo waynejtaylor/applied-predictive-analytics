@@ -1,0 +1,444 @@
+---
+title: "Week 4: The Model Development Process"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+---
+
+## Today
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+```
+
+Slow down to speed up
+
+Walk through an analysis using what we've learned
+
+Goals:
+
+- Provide some general tips on conducting an analysis
+
+- Gain more familiarity with R code
+
+- Brief discussion of resampling techniques
+
+## What is predictive analytics?
+
+Use data to build a model
+
+Use the model to make a decision
+
+## One major problem: causality
+
+When business operates "as usual", there are many excellent techniques that will give accurate predictions.
+
+- This is essentially the machine learning approach
+
+The challenge is that when faced with a "new" decision, machine learning approaches can fall apart
+
+- But this is where things are more interesting
+
+## Simple question
+
+What is the expected revenue based on marketing spend in different channels?
+
+- TV, radio, social media, etc.
+
+How might you estimate this using past data?
+
+## Complex problem
+
+Spending by channel might be a function of anticipated revenue.
+
+For example, as the holidays approach (and revenue is usually higher), the company might push more aggressively with TV advertising to compete with others.
+
+The result: the positive coefficient on TV is not actually because of TV spend. We have a correlation, not necessarily causation.
+
+Unfortunately, no machine learning technique will get around this.
+
+## Where this class sits
+
+We will work with many of the techniques that are common to econometrics and machine learning (linear regression, logistic regression, etc).
+
+The key difference is that we dive a bit deeper into understand what can be said and what cannot be said from the model.
+
+We will also learn some techniques to try to understand what the causal relationship is, even if we don't have experimental data.
+
+Goal: the models are usually easy to implement, the hard part is understanding the boundaries of where the models can be applied.
+
+## Recap from last week: logistic regression
+
+In logistic regression we have
+
+$$
+\log\left[\frac{p}{1-p}\right] = X\beta
+$$
+
+Remember, this model is linear in **log-odds**, but we are interested in $p$ alone, that is, $p = \Pr(y=1|X)$
+
+How did we get:
+
+$$
+p = \frac{\exp(X\beta)}{1+\exp(X\beta)}
+$$
+
+## Convince yourself
+
+$$
+\begin{aligned}
+\log\left[\frac{p}{1-p}\right] &= X\beta \\
+\frac{p}{1-p} &= \exp(X\beta) \\
+p &= \exp(X\beta)(1-p) \\
+p &= \exp(X\beta) - p\exp(X\beta) \\
+p + p\exp(X\beta) &= \exp(X\beta) \\
+p[1 + \exp(X\beta)] &= \exp(X\beta)\\
+p &= \frac{\exp(X\beta)}{1+\exp(X\beta)}
+\end{aligned}
+$$
+
+## General comments on HW: formatting
+
+Round as needed: I don't need to know the coefficient is 1250.253652153352
+
+No raw output: put the coefficients into a table
+ 
+No redundant information: if you have a graph of something, no need for another table that shows the same thing
+ 
+Do I really need *all* of these graphs? Which ones have the punchline for the manager? And which ones should be saved for the analyst?
+ 
+Translate the variable names!
+ 
+Check the graph labels rename if necessary
+ 
+## General comments on HW: content
+
+Remember, you just learned about residual vs. fitted plots, so I doubt a manager knows what they are.
+
+A lot of your recommendations were driven by the exploratory analysis. So why the model? Sometimes it seemed like an afterthought.
+
+Use the model. Base your recommendations on model predictions, and make assumptions if needed.
+
+How much does it cost? What is the expected change in revenue?
+
+# Case I: Las Vegas Hotel Ratings
+
+## Situation
+
+You are part of a team opening a new 2,000 room hotel and casino in Las Vegas.
+
+The owner has a limited budget, and is considering which amenities will best enhance the guest experience
+
+ - e.g., spa? complimentary internet? tennis courts?
+
+One way to quantify the experience is through hotel reviews
+
+What does it take to get a 4-star review? Which amenities are optional?
+
+## Data
+
+You scraped data from TripAdvisor using their API:
+
+- https://www.tripadvisor.com/developers
+
+You have 504 reviews across 21 hotels on the strip from 2015
+
+- 24 reviews per hotel
+
+- Two reviews per month per hotel from 2015 were randomly selected
+
+The data can be found on Canvas at: *data/LasVegasTripAdvisorReviews.csv*
+
+## Getting started with an analysis
+
+1) Familiarize yourself with the data
+
+- Where is the dependent variable, what other variables are there?
+
+- Clean the data as needed
+
+- What is the goal of the analysis? Which model makes sense?
+
+2) Exploratory analysis
+
+- Any surprises? Outliers? Are some variables unnecessary in the model?
+
+## Finishing up the analysis
+
+3) Model estimation and interpretation
+
+- Run the model, check the fit, interpret the findings
+
+4) Make a decision and note the limitations
+
+- Provide a prediction
+
+5) Summarize the results in a writeup
+
+- Keep only the relevant information for the manager
+
+- Make each graph count
+
+- Use the model to guide recommendations
+
+## Look at the data
+
+Literally, start looking through the data file
+
+```{r,eval=FALSE}
+lvrev=read.csv2("data/LasVegasTripAdvisorReviews.csv")
+```
+
+Head over to R
+
+## End of exploratory analysis
+
+Which plots do you think are critical? Why?
+
+What does the manager need to see?
+
+Is there anything else that might be good to show?
+
+## Model development
+
+Do you think we need a train/test split of the data?
+
+Why or why not?
+
+## Probably not for this analysis...
+
+Train/test splits are typically done if there is a risk of **overfitting** a model.
+
+This is more common in models where predictive accuracy is your **primary** concern, and you want to be sure the model is not simply matching the variation in the sample of data.
+
+We'll get to this more later, but for most ad-hoc analyses with relatively simple models (e.g., no tuning of parameters) this is usually not necessary.
+
+## Selecting variables: bottom up approach
+
+- Build the model up starting with the key variables of interest
+
+- When adding control variables, keep an eye on how key coefficients and standard errors change
+
+- This approach provides more reassurance that a change in $X$ leads to a change in $y$
+
+## Selecting variables: top down approach
+
+- Throw all of the variables into the model, and remove the ones that are complete garbage (e.g., NAs, no variation, etc.)
+
+- Keep **any** variable that seems to be helping predictions, regardless of interpretability
+
+- This approach provides the best possible estimate of $\mathbb{E}[y|X]$, without concern for uncertainty in the prediction or which variables are driving the relationship (i.e., causality)
+
+## An important note on predictive models
+
+When you make a prediction using your model, you will have to plug in something for $X$
+
+This is another reason to think carefully about which variables to consider
+
+ - For example: you *could* plug in weather information, but then you need a weather forecast to run your model (which itself has uncertainty)
+
+In our example, if we want to include `userContinent`, we better have some idea which continents our reviewers will be coming from if we want the model to be useful
+
+**You may end up hurting the predictive accuracy by throwing in too many variables that have uncertainty in the future.**
+
+Let's start building the model in R.
+
+## No more gym? What is the impact?
+
+We found that taking out the gym reduces the probability of a good rating from about 97% to 79%.
+
+Is this really bad? Can we quantify it?
+
+## Time to be consultants
+
+If you don't have the information, start Googling.
+
+What is the impact of reviews on hotel performance?
+
+https://www.trustyou.com/resources/the-effect-of-reviews-on-hotel-conversion-rates-and-pricing
+
+"A study conducted by TrustYou used heat-mapping technology to determine that guests are 3.9 times more likely to book the hotel with the highest average review score when price is equal."
+
+**Work in groups and spend about 15 minutes tackling this problem**
+
+## My approach
+
+Say it costs $60 per square foot to build a gym (per ChatGPT)
+
+- "As of my last knowledge update in January 2022, the cost per square foot for a fitness center could range from \$50 to \$200 or more."
+
+Say we need 12,000 square feet of space
+
+- https://www.activewellness.com/blog/how-much-space-is-needed-for-a-fitness-center
+
+This means the total cost is about \$720k, let's say \$1M with the machines and other startup expenses
+
+Is the extra $1M expense worth it?
+
+## What about the revenue difference?
+
+You have a 2,000 room hotel, say at on average 90% occupancy throughout the year at \$120 per night with a \$30 cost of cleaning:
+
+- That's (2000*.9) x (120-30) = 162,000 in profit per night as a baseline
+
+Nowadays, it is safe to assume that just about all guests will read reviews prior to booking
+
+- https://www.hotelnewsresource.com/article82018.html
+
+If each guest stays on average 2 nights, we have:
+
+$2000 \times 365/2 = 365,000$ unique guests each year
+
+$162000 \times 365/365000 = 162$ dollars in profit per guest per night
+
+## Keep going...
+
+If you have a gym, about 97% of the reviews will be positive (given the other characteristics of the hotel)
+
+If you don't have a gym, only about 79% will be positive
+
+Based on the earlier stat, let's assume the probability of a good rating can be thought of as the "probability of booking this hotel versus another"
+
+## Rough calculations in profit difference
+
+With gym: 1,000 unique potential customers/day x 97% book x 162 dollars in profit x 365 days =  57,356,100
+
+No gym: 1,000 unique potential customers/day x 79% book x 162 dollars in profit x 365 days =  46,712,700
+
+A \$1M investment could lead to an \$11M difference in profit.
+
+Seems like a good idea, right?
+
+## What about the confidence intervals?
+
+The lower bound on revenue with a gym is 82%
+
+1,000 unique potential customers/day x 82% book x \$162 in profit x 365 days =  \$48,486,600
+
+Now the difference between the average "no gym" revenue is only $2M, but still more than the investment
+
+At the end of the day: it seems like a safe investment.
+
+## Limitations
+
+What do you think?
+
+Problems with the analysis?
+
+Problems with the data?
+
+## Limitations with this analysis
+
+Does the gym *really* matter?
+
+How many people *actually* use the gym in Las Vegas?
+
+Is there something else that is correlated with the presence of a gym which may also effect a review rating that we did not control for?
+
+- quality of the hotel?
+ 
+- service level?
+
+- expectations?
+
+- restaurant offerings?
+
+- brand image or marketing?
+
+We are only analyzing people who give reviews, this is not necessarily the same as the people who stay in hotels
+
+## Takeaways
+
+In your career, you will likely be asked to say more than what can actually be said from the data.
+
+It's your job to at least be aware of the limitations but still quantify the results as best as possible.
+
+Think carefully about your assumptions, because of the numerous approaches sometimes a quick analysis is more an art than a science.
+
+# Case II: Iowa Housing Price Predictions
+
+## The Situation
+
+You work for a company in Ames, Iowa that flips houses
+
+For this to work, you have to be able to spot good bargains on the market
+
+If you have a model that accurately predicts the selling price, you can hunt after the houses selling below what they could normally get
+
+Also, you can predict the selling price after planned improvements to see where you can get more value
+
+## The Data
+
+https://www.kaggle.com/c/house-prices-advanced-regression-techniques
+
+1,460 observations of complete data
+
+`SalePrice`: dependent variable of interest
+
+77 explanatory variables
+
+- Lot shape, home style, year built, fence, pool, etc.
+
+## Our modeling approach
+
+In this scenario, we don't care much about individual coefficient interpretation
+
+We are simply trying to find a model that will give us the most accurate prediction possible
+
+ - e.g., cos(x) + x^5 - .5log(x) means absolutely nothing but might lead to a more accurate prediction
+
+Our biggest concern will be in regards to **overfitting**
+
+- The model predicts great within the sample which was used to estimate the model, but performs poorly out of sample
+
+## Resampling methods
+
+In general, *resampling methods* involve repeatedly drawing a sample from a training set and refitting the model
+
+In general, the goal is to see how much coefficients and estimates change across these resamples
+
+Typically in ML, these are used to evaluate model performance
+
+The two most popular resampling methods are **cross-validation** and **bootstrapping**
+
+Today we'll focus on cross-validation, as it is far more applicable
+
+Bootstrapping is popular, but commonly used when you need to estimate the standard error of a coefficient when there are no known equations
+
+- We actually did this early in the course (e.g., SE($\hat{\beta}$))
+
+## Cross validation
+
+Cross validation is used to assess out-of-sample model performance.
+
+Typically, with a large dataset, this involves *holding out* a subset of data from the fitting process and the applying the model to that hold-out sample.
+
+Performance is usually measured using mean squared error (MSE):
+
+$$
+\text{MSE} = \frac{1}{n}\sum_i(y_i - \hat{y}_i)^2
+$$
+
+## CV approaches: validation set
+
+Randomly divide the observations into a *training* set (to estimate the model) and the *test* set (to measure model fit)
+
+- Typically the split is 80%/20%, but could be 90% for training and 10% test, really just depends
+
+- Drawbacks: depending on the observations included in the training set, the model error can be highly variable, leaving out information that can improve estimates
+
+## CV approaches: $k$-fold
+
+**Leave-One-Out Cross-Validation**: fit the model $n$ times, each time leaving out one of the observations and measuring the error from that one observation, then average the errors across the $n$ models
+
+**$k$-Fold Cross Validation**: Divide the data into $k$ equally sized groups and fit $k$ models, then average the errors across the $k$ groups
+
+- $k$ is typically set to 5 or 10 to minimize bias/variance tradeoff
+
+- When $k = n$ you have "leave one out CV"
+
+There is a bias-variance tradeoff at work: higher $k$ means more variance in the errors, but lower $k$ leads to more bias in the errors.

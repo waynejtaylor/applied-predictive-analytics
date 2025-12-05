@@ -1,0 +1,1294 @@
+---
+title: "Week 6: Panel Data, Diff-in-Diff, Regression Discontinuity, and Course Summary"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+# header
+  -includes:
+# - \usepackage{tikz}
+# - \usepackage{pgfplots}
+---
+
+## Today
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+```
+
+Overview of panel data
+
+Fixed effects
+
+Random effects
+
+Difference-in-difference estimation
+
+Regression discontinuity
+
+Course summary
+
+## What is panel data?
+
+Repeated observations on the same cross section, typically individuals or firms
+
+Also called **longitudinal data** or **repeated measures**
+
+In a business setting, you typically deal with *short* (versus *long*) panel data
+
+ - A few observations per person, but lots of people
+ 
+Examples: Amazon transaction data, website traffic, grocery store transactions, etc.
+
+## Advantages of panel data
+
+Estimation of individual level effects - this is huge
+
+*Who* is most price sensitive?
+
+*Who* will be most responsive to marketing ads?
+
+*How* should I develop a business strategy given these differences in my customers?
+
+Panel data gives us information both *across time* and *across individuals*
+
+## Typical structure
+
+```{r,echo=FALSE}
+ts = data.frame(ID   = c(1,1,1,2,2,3,3,3,4,5,5),
+                time = c(1,2,3,1,2,1,2,3,1,1,2),
+                y    = round(rnorm(11,100,12),1),
+                x1   = round(runif(11),2),
+                x2   = round(runif(11,50,60),1))
+
+ts
+```
+
+## Some technicalities
+
+But, to use panel data properly we need to account for correlated errors *within* an individual's observations
+
+The methods we talk about today control for **unobserved heterogeneity** in the data, which is essentially a form of omitted variable bias.
+
+- People are different from each other, so we should control for individual effects
+
+- To do this with cross-sectional data requires instruments, but instruments are difficult to find
+
+<!-- ## Slightly more notation -->
+
+<!-- Let's start building up various panel models using panel data -->
+
+
+<!-- **Pooled model:** -->
+<!-- $$ -->
+<!-- y_{it} = \alpha + X_{it}\beta + \varepsilon_{it} -->
+<!-- $$ -->
+
+<!-- This is as if you ran a OLS but ignored the panel structure -->
+
+<!-- The intercept is the same for all individuals, and we haven't done anything about the errors -->
+
+<!-- Don't do this - if you have panel data, account for the individual differences (we'll see how) -->
+
+## Fixed effects and random effects
+
+There are generally two introductory approaches to panel data: fixed effects and random effects.
+
+They both deal with how to create an individual level intercept: $\alpha_i$
+
+Roughly speaking:
+
+- Fixed effects adds an indicator variable for each unit
+
+- Random effects describes the distribution of intercepts across units via a mean and variance
+
+## Fixed effects model
+
+For individual $i = 1 \ldots n$ and time period $t = 1 \ldots T$
+
+Each individual has its own intercept:
+
+$$
+y_{it} = \alpha_i + X_{it}\beta + \varepsilon_{it}
+$$
+
+Notice the intercept is pulled out (called $\alpha$ rather than $\beta_0$) and is specific to individual $i$ (hence the subscript)
+
+While there are *technically* different underlying assumptions between the "fixed effects model" and just adding dummy variables, the results are exactly the same.
+
+
+## Simulating and estimating in R
+
+```{r}
+alpha = c(4,8,10,3)    #fixed effects
+n     = length(alpha)  #individuals
+t     = 10             #time periods/individual
+beta  = 5
+X     = matrix(runif(n*t),ncol=1) #data
+sigma = .3
+
+y  = rep(alpha,each=t)+X%*%beta+rnorm(n*t,0,sigma)
+id = rep(1:n,each = t)  #ID of each individual
+```
+
+## Pooled estimation: `lm(y~X)`
+
+What's wrong?
+
+```{r,echo=FALSE}
+reg_pooled = lm(y~X)
+```
+
+
+```{r,echo=FALSE,warning=FALSE}
+tidy(reg_pooled) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## Fixed effects in R
+
+```{r}
+#remove the intercept because we already
+#have individual intercepts
+reg_fe = lm(y ~ X + factor(id) - 1)
+tidy(reg_fe) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## Or use `plm` if you have a data frame
+
+```{r,message=FALSE}
+library(plm)
+myData = data.frame(id,y,X)
+reg_fe2 = plm(y ~ X, data = myData, 
+              index = "id", model = "within")
+tidy(reg_fe2) %>% mutate_at(-1,round,3) %>% 
+  select(1:3,5)
+fixef(reg_fe2)
+```
+
+## Output: see R
+
+```{r,eval=FALSE}
+summary(reg_fe2)
+```
+
+## Visually: same effect as dummy variables
+
+```{r,echo=FALSE,message=FALSE}
+myData$pred = reg_fe2$model[[1]] - reg_fe2$residuals #messy, but yhat = y - residuals
+ggplot(myData,aes(x=X,y=y)) + theme_bw(15) + geom_point(aes(color=factor(id))) + 
+  stat_smooth(method="lm",se=FALSE,linetype = "dashed") + 
+  geom_line(aes(x=X,y=pred,color=factor(id))) + 
+  scale_color_discrete(name = "ID")
+```
+
+## Random effects model
+
+The biggest challenge with fixed effects models is the sheer number of variables that will need to be estimated in large panels.
+
+Also, with fixed effects we cannot estimate the marginal effect of time-invariant regressors (e.g., race does not vary over time).
+
+The **random effects model** assumes that that individual effects are uncorrelated with the independent variables and randomly distributed across individuals.
+
+Rather than estimate each $\alpha_i$, we make this assumption:
+
+$$
+\alpha_i \sim N(\alpha, \sigma^2_\alpha)
+$$
+
+Now we just have to estimate the *mean* and *variance* of the individual effects.
+
+## Simulating and estimating in R
+
+```{r}
+n           = 100   #individuals
+alpha       = 5     #RE mean
+alpha_sigma = 2     #RE sd
+alpha_i = rnorm(n,alpha,alpha_sigma) #RE
+t     = 10          #time periods per individual
+beta  = c(5,7)
+X     = matrix(runif(n*t*2),ncol=2) #data
+sigma = .3
+
+y  = rep(alpha_i,each=t)+X%*%beta+rnorm(n*t,0,sigma)
+id = rep(1:n,each = t)  #ID of each individual
+```
+
+## Random effects in R: use `lmer`
+
+See the vignette for model details
+
+```{r,warning=FALSE,message=FALSE}
+library(lme4)
+
+#Check the help file for how to set this up
+#here: the intercept will be random by "id"
+reg_re = lmer(y ~ X + (1 | id ))
+```
+
+## Output: see R
+
+```{r,eval=FALSE}
+summary(reg_re)
+```
+
+## Or use `plm` if you have a data frame
+
+```{r}
+myData = data.frame(id,y,X)
+
+reg_re2 = plm(y ~ X1 + X2, data = myData, 
+              index = "id", model = "random")
+```
+
+## `plm` results
+
+```{r}
+tidy(reg_re2) %>% mutate_at(-1,round,3) %>%
+  select(1:3,5)
+
+#vector of n random effects
+# ranef(reg_re2)
+```
+
+## See R
+
+```{r,eval=FALSE}
+summary(reg_re2)
+```
+
+## FE vs RE: technical differences
+
+$$
+y_{it} = \alpha_i + \beta X_{it} + \varepsilon_{it}
+$$
+
+**In general**:
+
+*Fixed effects* are allowed to be *correlated* with $X$
+
+*Random effects* are assumed to be *independent* of $X$
+
+To be clear, in this model specification, the fixed effects and random effects refer to the intercepts alone ($\alpha_i$).
+
+## Fixed effects
+
+- Fixed effects can be *correlated* with $X$
+
+- $\mathbb{E}[y_{it}|X_{it}] = \mathbb{E}[\alpha_i|X_{it}] + X_{it}\beta$, but $\mathbb{E}[\alpha_i|X_{it}]$ varies with $X$, and it is not known how it varies
+
+- The implication is we can still talk about marginal effects, $\beta = \partial\mathbb{E}[y_{it}|\alpha_i,X_{it}]/\partial X_{it}$ , but not conditional means, $\mathbb{E}[y_{it}|X_{it}]$
+
+- Prediction is only possible for individuals in the sample being used since there is no assumption made on the *population* distribution of effects
+
+## Random effects
+
+- We assume $\mathbb{E}[\alpha_i|X_{it}] = \alpha$
+
+- Random effects are *independent* of $X$, this is a slightly stronger assumption
+
+- This means $\mathbb{E}[y_{it}|X_{it}] = \alpha + X_{it}\beta$
+
+- Prediction is possible out of sample, because we assume the individual effects are sampled from some population distribution
+
+See section 21.4 from Cameron and Trivedi (or any other econometrics textbook) for more details
+
+<!-- ## A short aside: the Hausman test -->
+
+<!-- Use a Hausman test to to decide between RE and FE -->
+
+<!--  - Note that the Hausman test is a general test, used in other situations too -->
+
+<!-- **The null hypothesis is that the random effects model is consistent** -->
+
+<!-- The null hypothesis says that the unique errors ($\varepsilon_i$) are **not** correlated with the regressors -->
+
+<!-- - If the $p$-value is less than .05, reject the null hypothesis that random effects are consistent and use fixed effects instead -->
+
+<!-- ## Our example -->
+
+<!-- ```{r} -->
+<!-- reg_fe3 = plm(y ~ X1 + X2, data = myData,  -->
+<!--               index = "id", model = "within") -->
+
+<!-- #Null: Individual-Effects can be modeled with RE -->
+<!-- phtest(reg_fe3,reg_re2) -->
+<!-- ``` -->
+
+<!-- Fail to reject the null hypothesis. This means that RE are fine. -->
+
+## Mixed linear models
+
+Technically, the random effects model specifies that only the intercept coefficient to be random.
+
+You can have the slopes be random as well.
+
+Generally, the **mixed linear model** has some **fixed** parameters $\beta$, and some zero-mean **random** parameters $\alpha_i$:
+
+$$
+y_{it} = X_{it}\beta + Z_{it}\alpha_i + \varepsilon_{it}
+$$
+
+$\beta$ is a vector of fixed coefficients
+
+$\alpha_i$ is a vector of individual random effects
+
+Note: do not be confused, 'fixed' here does not mean 'fixed effect', it means the coefficient is constant across all observations
+
+**Takeaway**: there are many ways to specify a model - it depends on what you think is appropriate
+
+## Hierarchical Models
+
+A special case of the mixed linear model is the **hierarchical linear model**:
+
+$$
+\begin{aligned}
+y     &= X\beta + \varepsilon\\
+\beta &= Z\gamma + \eta
+\end{aligned}
+$$
+
+We don't have time to get into these today, but they are an important extension worth looking into.
+
+Example: the coefficient on price elasticity $\beta$ is actually a function of other variables, $Z$, such as demographics.
+
+# Case Analysis: Everlane Retail Analytics
+
+## Scenario
+
+You work as a data analyst for Everlane.
+
+You ran an A/B/C test on promotional values
+
+- Each customer received a gift for \$15, \$25, or \$35
+
+Your boss asks you: Do our customers spend more when they use a promotion?
+
+Why do we care?
+
+- Promotional activity may drive incremental spend
+
+- The incremental revenue may offset the cost of a promotion
+
+```{r,echo=FALSE,eval=FALSE}
+set.seed(1)
+n         = 345 #customers
+t         = sample(1:10,n,replace=TRUE) #transactions per customer
+id        = rep(1:n,times=t)
+N         = length(id)       #observations
+endDate   = as.Date("2018-11-15")
+transdate = endDate - sample(0:365,N,replace=TRUE)
+alpha     = 110
+alpha_sigma = 30
+alpha_i   = rnorm(n,alpha,alpha_sigma)
+
+promo  = sample(c(0,15,25,35),N,replace=TRUE,prob = c(.7,.1,.1,.1))
+
+alpha_promo   = .8
+alpha_promo_s = .5
+promo_i   = rnorm(n,alpha_promo,alpha_promo_s)
+
+beta   = c(.6,.02,-15,-.6) #female*promo,age*promo,female,age
+female    = sample(0:1,n,replace=TRUE)
+age       = sample(18:63,n,replace=TRUE)
+sigma     = 10
+
+female = female[id]
+age    = age[id]
+
+X = cbind(female*promo,age*promo,female,age)
+
+spend = alpha_i[id] + promo_i[id]*promo + X%*%beta + rnorm(N,0,sigma)
+spend[spend<0] = 5
+
+everlane = data.frame(id,transdate,spend,age,female,promo)
+everlane = everlane %>% arrange(id,transdate)
+save(everlane,file="data/everlane.Rdata")
+
+#verify
+reg1 = lm(spend~age*promo+female*promo,everlane)
+# summary(reg1)
+
+reg_re = lmer(spend ~ age+female+age*promo+female*promo + (1 + promo|id),everlane)
+# summary(reg_re)
+```
+
+## The data
+
+On Canvas at *data/everlane.Rdata*
+
+You pull transaction data from 345 customers from the past year.
+
+During this period customers received various promotion offers at random, which appear on the transaction data if used.
+
+Data:
+
+- **id**: customer ID
+
+- **transdate**: transaction date
+
+- **spend**: amount spent during that transaction (including promotional value)
+
+- **age**: age of the customer
+
+- **female**: indicator for female customer
+
+- **promo**: promotional value, if used
+
+## Summary statistics
+
+```{r}
+load("data/everlane.Rdata")
+```
+
+```{r,echo=FALSE}
+n = max(everlane$id)
+N = nrow(everlane)
+spendbar = round(mean(everlane$spend),2)
+tpc = round(everlane %>% group_by(id) %>% summarise(n = n()) %>% summarise(mean = mean(n)),1)
+```
+
+Customers: `r n`
+
+Transactions: `r N`
+
+Average amount/transaction: `r spendbar`
+
+Average # of transactions/customer: `r tpc`
+
+
+## Distribution of transaction amounts
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+ggplot(everlane,aes(x=spend)) + theme_bw(15) + geom_histogram(fill = "dodgerblue") + xlab("Dollars Spent per Transaction") + ylab("")
+```
+
+## Spend by promotional value
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+ggplot(everlane,aes(x=factor(promo),y=spend)) + theme_bw(15) + geom_bar(stat = "summary",fun="mean",fill="seagreen",width = .6) + 
+  xlab("Promotional Value (in $)") + ylab("Avg. Amount (in $)")
+```
+
+## Interaction effects with gender?
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+ggplot(everlane,aes(x=factor(promo),y=spend,fill=factor(female))) + theme_bw(15) + geom_bar(position = "dodge", stat = "summary",fun="mean") + 
+  xlab("Promotional Value (in $)") + ylab("Avg. Amount (in $)") + 
+  scale_fill_discrete(name = "Female?",labels=c("No","Yes"))
+```
+
+## Age interactions
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+ggplot(everlane,aes(x=age,y=spend,color=as.factor(promo))) + theme_bw(15) + geom_point() + scale_color_discrete(name="Promo value") + 
+  ylab("Transaction Amount ($)") + xlab("Age") +
+  stat_smooth(method="lm",se = FALSE)
+```
+
+## Why random effects?
+
+If we want the marginal effect of the *age* and *female* variables, we cannot use fixed effects
+
+- Since these variables do not vary *within* a customer's transaction history, there would be an identification issue
+
+- It would be like having a dummy variable for female = 1 along with id = 1: there would be no variation across observations
+
+## Pooled model
+
+Suppose you didn't want to control for unobserved heterogeneity.
+
+You can still run a pooled model, but it is not correctly accounting for the correlated errors within each customer.
+
+ - And you won't be able to see the variation in the individual effects
+
+The non-random effects will be similar, but it is better to use the right model.
+
+```{r}
+reg1 = lm(spend~age*promo+female*promo,everlane)
+```
+
+## Results
+
+```{r}
+tidy(reg1) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## Random Effects
+
+```{r}
+# this notation adds a random intercept
+# grouped by id: (1|id)
+reg_re = lmer(spend~age*promo+female*promo + 
+                (1|id),everlane)
+```
+
+## Results: See R
+
+```{r,eval=FALSE}
+summary(reg_re)
+```
+
+## Using the random effects
+
+In additional to the *mean* intercept, we can now describe the variation in baseline spending amounts across customers
+
+- Some customers spend more than others, this could be due to unobserved differences (such as income)
+
+## Distribution of customer intercepts
+
+```{r,echo=FALSE,message=FALSE}
+ggRE = data.frame(coef(reg_re)$id[1])
+colnames(ggRE) = "re"
+ggplot(ggRE,aes(x=re)) + geom_histogram() + theme_bw(15) +
+  xlab("Customer Intercepts") + ylab("")
+```
+
+## How about a random effect on the promotional coefficient?
+
+Remember, we are interested in finding out *who* might be more responsive to promotional activity
+
+Let's assume that the responsiveness to promotions varies across individuals
+
+```{r}
+reg_re2 = lmer(spend~age*promo+female*promo + 
+                (1 + promo|id),everlane)
+```
+
+## Results: See R
+
+```{r,eval=FALSE}
+summary(reg_re2)
+```
+
+## Prediction with random effects
+
+We have to be a little careful here.
+
+Do you want to predict spending amounts *conditional* on the individual random effects?
+
+- Use the random effects from the data
+
+Or do you want to predict spending amounts at the *population* level?
+
+- Sets all of the random effects to the mean value
+
+## Default: conditions on estimated random effects
+
+Predict the outcomes across each individual random effect for some given data $X$
+
+```{r}
+newDat = data.frame(id = unique(everlane$id), 
+                    age=25,female=1,promo=15)
+
+pred_reg_re = predict(reg_re2,newDat)
+```
+
+## Distribution of `predict(reg_re2,newDat)`
+
+```{r,echo=FALSE,message=FALSE}
+ggDat = data.frame(pred = as.numeric(pred_reg_re))
+ggplot(ggDat,aes(x=pred)) + theme_bw(15) + geom_histogram()
+```
+
+## Or, predict for the "average" customer
+
+I took the first row of data, just because all of the predictions will be the same across customer IDs.
+
+```{r}
+predict(reg_re2,newDat[1,],re.form = ~0)
+
+#Same thing: X*Beta with fixed effects only
+X    = c(1,25,15,1,25*15,15*1)
+beta = fixef(reg_re2)
+X%*%beta
+```
+
+## Or, simulate a prediction interval
+
+You know the distribution of random effects, so use it
+
+- The variance on the intercept is about 900
+
+- The variance on the promo coefficient is about .25
+
+- These random effects are correlated: $\rho = -.10$ 
+
+You can see this in `summary(reg_re2)`
+
+Simulate the intercept and promotional effects from a multivariate normal distribution
+
+## Takeaways on panel data
+
+Don't get bogged down by the terminology: oftentimes it depends on the source anyways
+
+Focus on what you are trying to model:
+
+- Are the coefficients fixed or random?
+
+- Do you want to be able to describe the variation in a coefficient across individuals?
+
+Things can get messy here: there are many ways to set up a model - you have to make some decisions based on what you are trying to accomplish
+
+ - We have only scratched the surface
+ 
+# Difference-in-Differences
+
+## Types of data
+
+In the first week, we broadly classified data into two types: **observational** and **experimental**
+
+As an analyst, most of your data will be observational: you are a passive observer
+
+- e.g., transaction data
+
+Because of this, most of our time has been spent analyzing observational data and dealing with it's limitations
+
+- Namely how selection bias, endogeneity, and other confounding issues influence our interpretations of *causality*
+
+## Experimental data
+
+With experimental data, the analyst has more control over the causal variable of interest
+
+For example, in A/B testing the analyst randomly assigns different offers to customers
+
+- This allows the coefficient estimate on the promotional effectiveness to be interpreted causally
+
+The central feature of experimental data involves comparing a **treatment** group with a **control** group
+
+Remember, the goal is not to design the best experiment, it is to make better decisions
+
+## Natural experiments
+
+In some cases, experimental conditions may be replicated in observational data, creating conditions for a **natural experiment**
+
+This is where an experiment was not necessarily the primary objective, but some decision lead to exogenous variation in a variable
+
+Examples:
+
+- Two contiguous regions pursue different minimum wage policies
+
+- A retailer who opened their first physical store in a state is now required to charge sales tax online to orders in that state
+
+- Compare firm level sales immediately before and after an advertising campaign is launched
+
+## Everlane 2.0
+
+Working in the Everlane world, let's try a different scenario:
+
+Everlane decides to open a physical retail location in San Francisco, since that is where their headquarters are located
+
+The store opened in San Francisco on November 1st, 2017 and now your manager wants to understand if the physical store helped increase sales between the 6 months prior and 6 months post store opening from customers nearby
+
+## The data
+
+```{r,echo=FALSE,eval=FALSE}
+set.seed(1)
+id        = 1:345
+time      = 0:1
+n         = length(id)
+everlane2 = expand.grid(id=id,time=time)
+everlane2 = everlane2 %>% arrange(id,time)
+alpha   = 53 #difference in sales due from those in SF 
+delta   = 35 #difference in sales between time period 0 and 1
+beta    = 24 #treatment effect: how much more does having a store add?
+psi_i   = rnorm(n,100,20)
+sf_i    = (runif(n) < .15) * 1
+everlane2$SF = sf_i[everlane2$id]
+
+everlane2$sales = psi_i[everlane2$id] + delta*everlane2$time + alpha*everlane2$SF + beta*everlane2$time*everlane2$SF + rnorm(n*2,0,12)
+save(everlane2,file="data/everlane2.Rdata")
+```
+
+On Canvas at *data/everlane2.rdata*
+
+You have data on average monthly sales for Everlane customers before and after the store open date
+
+Some of the customers are from San Francisco, some are not
+
+```{r,echo=FALSE}
+load("data/everlane2.Rdata")
+head(everlane2)
+```
+
+## Sales from SF customers before/after opening. What's wrong?
+
+```{r,echo=FALSE}
+ggplot(everlane2 %>% filter(SF == 1),aes(x=factor(time),y=sales)) + theme_bw(15) +
+  stat_summary(geom="bar",fun="mean",width = .5,fill="seagreen") +
+  xlab("Time Period") + ylab("Average Monthly Sales") + scale_x_discrete(labels=c("Before Opening","After Opening")) + 
+  ylab("Average Monthly Sales") + scale_y_continuous(labels = scales::dollar_format(accuracy = 1))
+```
+
+## Sales outside of SF before/after SF opening 
+
+```{r,echo=FALSE,warning=FALSE}
+ggplot(everlane2 %>% filter(SF == 0),aes(x=factor(time),y=sales)) + theme_bw(15) +
+  stat_summary(geom="bar",fun="mean",width = .5,fill="seagreen") +
+  xlab("Time Period") + ylab("Average Monthly Sales") + scale_x_discrete(labels=c("Before Opening","After Opening")) + 
+  ylab("Average Monthly Sales") + scale_y_continuous(labels = scales::dollar_format(accuracy = 1))
+```
+
+## Difference-in-difference estimators
+
+If you have data on both treated and control groups before and after the exogenous change takes place you can use **difference-in-differences** approach
+
+- Also called *DID* or *diff-in-diff*
+
+The change in the *treated* group is: $[y_a - y_b|D = 1]$
+
+The change in the *untreated* group is: $[y_a - y_b|D = 0]$
+
+- "a"/"b"" stand for "after/before" and "D" represents the treatment
+
+Then the difference-in-difference estimator is
+
+$$
+[y_a - y_b|D = 1] - [y_a - y_b|D = 0]
+$$
+
+Don't be alarmed, you'll see this is nothing more than including an interaction term.
+
+## Visual intuition
+
+```{r,echo=FALSE}
+did = data.frame(time  = c(1,2,1,2,1,2),
+                 group = c("Treated","Treated","Control","Control","Time Effect","Time Effect"),
+                 y     = c(10,20,5,8,10,13))
+
+ggDID = ggplot(did,aes(x=factor(time),y=y,group=group,color=group)) + geom_line(linetype=c(1,1,2,2,1,1),linewidth=1) + theme_bw(15) + xlab("Time Period") + ylab("Outcome") + scale_color_discrete(name = "")
+
+ggDID
+```
+
+## The difference-in-difference is the treatment effect
+
+```{r,echo=FALSE}
+ggDID+
+  annotate("segment", x=2.1,xend=2.1,y=13,yend=20,color="seagreen",arrow=arrow(length=unit(0.2,"cm"),ends="both")) +  annotate("text",x=2.35,y=16.5,label="diff-in-diff",color="seagreen") +
+  annotate("segment", x=.9,xend=.9,y=10,yend=20,color="blue",arrow=arrow(length=unit(0.2,"cm"),ends="both")) +  annotate("text",x=.7,y=15,label="treament diff",color="blue") +
+  annotate("segment", x=.9,xend=.9,y=5,yend=8,color="red",arrow=arrow(length=unit(0.2,"cm"),ends="both"))   +  annotate("text",x=.7,y=6.5,label="control diff",color="red")
+```
+
+## For Everlane
+
+```{r,echo=FALSE,message=FALSE}
+ggEverlane = everlane2 %>% group_by(time,SF) %>% summarize(salesBar = mean(sales))
+
+ggplot(ggEverlane,aes(x=factor(time),y=salesBar, group = factor(SF), color = factor(SF))) + theme_bw(15) +
+  geom_line(linewidth = 1) + ylab("Average Monthly Sales") + scale_y_continuous(labels = scales::dollar_format(accuracy = 1)) + 
+  scale_x_discrete(labels=c("Before Nov. 1","After Nov. 1")) + xlab("Time Period") + 
+  scale_color_discrete(name = "In SF?",labels=c("No","Yes"))
+```
+
+## Estimating the impact
+
+```{r}
+reg1 = lm(sales ~ time*SF,everlane2)
+```
+
+```{r,echo=FALSE}
+tidy(reg1) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## If you are not convinced
+
+```{r,message=FALSE}
+did = everlane2 %>% group_by(time,SF) %>% 
+  summarise(salesBar = mean(sales)); did
+
+#Difference in difference
+(did$salesBar[4] - did$salesBar[2]) -
+(did$salesBar[3] - did$salesBar[1])
+```
+
+## Takeaways on diff-in-diff
+
+When you hear "diff-in-diff", think **interaction** term between *time period* and *treatment group*
+
+"Diff-in-diff" is a term reserved for situations where there is some type of natural experiment that allows for comparison between treatment and control groups over time
+
+In our example, the choice of the store location was exogenous *with respect to* customer behavior, so the causal interpretation is still valid
+
+ - They decided to open in SF simply because their headquarters are located there, not necessarily because of anticipated changes in spending behavior
+
+# Regression Discontinuity Design
+
+## Overview of RDD
+
+Regression discontinuity is used when the decision to receive the treatment is some function of other variables
+
+The method takes advantage of the "cutoff" point at which individuals are in either a treatment or control state
+
+This method allows us to estimate average treatment effects when randomization is not feasible
+
+## Example from economics: merit-based scholarships
+
+Suppose you wanted to evaluate the effectiveness of a merit-based scholarship
+
+Question of interest: does giving a scholarship improve student performance?
+
+To qualify for the scholarship, a student needs a 3.0 GPA or better
+
+## Obviously, there is an endogeneity problem
+
+We can't compare student performance of those who received the scholarship and those that did not
+ 
+The performance of those who received the scholarship are likely to continue to perform well, *regardless of the scholarship*
+ 
+The variable of interest is the same variable that determines whether they receive the scholarship
+ 
+## Can we compare everyone?
+
+```{r,echo=FALSE,message=FALSE}
+set.seed(1)
+n = 100
+gpa_pre = runif(n,2,4)
+d = (gpa_pre >=3)
+gpa_post = gpa_pre + .2*d + rnorm(n,sd=.1)
+gpa_post[gpa_post >=4.3] = 4.3
+rd_mbs = data.frame(gpa_pre,gpa_post,d)
+
+ggplot(rd_mbs,aes(x=gpa_pre,y=gpa_post)) + geom_point() + 
+  stat_smooth(method = "lm",se=FALSE) + 
+  geom_abline(slope = 1, linetype="dashed") +
+  theme_bw(15) + xlab("GPA Before Merit Award") + ylab("GPA After Award (for >3.0 GPA only)")
+```
+
+## Intuition of regression discontinuity design
+
+What can we do instead?
+
+A student who has a 2.99 GPA is probably just as motivated as a student who receives a 3.00 GPA, although one of them receives the scholarship and the other does not
+
+Instead of comparing *everyone* above or below the 3.0 cutoff, just compare those students who land *near* the cutoff
+
+This enables us to compare students that are *mostly* similar except that some received the scholarship and some did not
+
+## Visually: look for the gap
+
+```{r,echo=FALSE,message=FALSE}
+ggplot(rd_mbs,aes(x=gpa_pre,y=gpa_post,color=d)) + geom_point() + 
+  stat_smooth(method = "lm",se=FALSE) +
+  theme_bw(15) + xlab("Prior GPA") + ylab("Post GPA") + 
+  scale_color_discrete(name = "Qualified?",labels = c("No","Yes")) + 
+  geom_vline(xintercept = 3.0,linetype="dashed")
+```
+
+## Naive estimate of the impact
+
+In the simplest case, just add a coefficient for the treatment
+
+The problem is that this includes everybody on either side of the cutoff point (which might not be ideal)
+
+```{r}
+reg1 = lm(gpa_post~gpa_pre + d)
+```
+
+```{r,echo=FALSE}
+tidy(reg1) %>% mutate_at(-1,round,3) %>% select(1:3,5)
+```
+
+## More common to use local regressions
+
+The who intuition behind regression discontinuity pivots on the fact that those **closest** to the cutoff point are similar in just about every why **except** for the treatment
+
+The problem with our naive approach is that we lump *everyone* above and below the cutoff point into two groups
+
+It is more common to use **local linear regression** for RDD
+
+- Only consider observations near (or local to) the cutoff point based on some bandwidth
+
+- The bandwidth represents how far away from the cutoff should be considered: smaller values consider fewer points
+
+## In R: use `rdd`
+
+```{r,message=FALSE,warning=FALSE}
+library(rdd)
+reg_rd = RDestimate(gpa_post~gpa_pre,data=rd_mbs,
+                    cutpoint = 3.0)
+```
+
+See R.
+
+```{r,eval=FALSE}
+summary(reg_rd)
+```
+
+## `plot(reg_rd)`
+
+```{r,echo=FALSE}
+plot(reg_rd)
+```
+
+## Other details
+
+How do you decide how many observations to include on either side?
+
+- You don't - typically an algorithm does this for you
+
+**Sharp RD design**: a hard cutoff value, individuals are assigned to treatment groups based solely on the selection variable
+
+ - e.g., >= 3.0 GPA gets a scholarship, otherwise not
+ 
+**Fuzzy RD design**:  assignment may be based on additional variables observed by whomever assigned treatments but not by the analyst
+
+  - e.g., the *probability* of receiving a scholarship increases when your GPA exceeds 3.0
+
+## Marketing example
+
+Suppose Everlane sent a promotional offer of $50 to any customer who had 10 or more transactions within the last year.
+
+They want to see if the promotion increased the average transaction amount (net of the promotion cost) on their next trip. 
+
+## The data: *data/everlane3.Rdata*
+
+```{r,echo=FALSE,eval=FALSE}
+set.seed(1)
+n      = 300
+transactions = round(runif(n,1,20))
+spend  = 100 + .05*(transactions - 10)^3 + rnorm(n,0,10) 
+d      = transactions >= 10 * 1
+everlane3 = data.frame(transactions,spend,d)
+save(everlane3,file="data/everlane3.Rdata")
+```
+
+```{r,echo=FALSE}
+load("data/everlane3.Rdata")
+ggRD = ggplot(everlane3,aes(x=transactions,y=spend,color=d)) + theme_bw(15) + 
+  geom_point() + xlab("# of Transactions") + ylab("Transaction Amount (net of promotion, if qualified)") + 
+  scale_color_discrete(name = "Promotion?",labels=c("No","Yes")) + 
+  geom_vline(xintercept = 9.5,linetype="dashed")
+ggRD
+```
+
+## Does this make sense?
+
+```{r,echo=FALSE, message = FALSE}
+ggRD + stat_smooth(method = "lm", se = FALSE)
+```
+
+## What about a non-parametric approach?
+
+```{r,message=FALSE,echo=FALSE}
+ggRD + stat_smooth(se=FALSE)
+```
+
+## Try `rdd`
+
+```{r}
+everlane_rd = RDestimate(spend~transactions,
+                         data=everlane3,
+                         cutpoint = 10)
+```
+
+See R.
+
+```{r,eval=FALSE}
+summary(everlane_rd)
+```
+
+## `plot(everlane_rd)`
+
+```{r,echo=FALSE}
+plot(everlane_rd)
+```
+
+## Takeaways on Regression Discontinuity
+
+**Advantages:**
+
+- When implemented properly, you will get an unbiased estimate of the local treatment effect
+
+- As a **quasi-experiment**, it does not require randomization and circumvents ethical issues of random assignment (usually not an issue in business settings)
+
+**Disadvantages:**
+
+- The model must be correctly specified, non-linearities can be mistaken for discontinuity
+
+- Make sure there are **no** other treatments that occur above the cutoff value (e.g., invitations to special Everlane events)
+
+# Course Summary
+
+## Week 1: models and regression
+
+Introduction to modeling: $y = f(X|\beta) + \varepsilon$
+
+Regression review
+
+- What do the coefficients represent? What is the standard error of the regression? What do $p$-values mean?
+
+- Interactions allow for different intercepts and slopes by group of interest
+
+Regression diagnostics
+
+- Linearity, multicollinearity, constant variance, and normality are the big ones
+
+- Outliers should really be checked in the data cleaning process
+
+## Week 2: transformations and non-linear regression
+
+Transforming $X$ and/or $y$ in order to correct regression assumption violations
+
+Make sure to transform predictions back to original units for prediction
+
+Generalized linear models take some function of $X\beta$ in mapping $X$ to $y$
+
+- For example: in Poisson regression $\mathbb{E}[y|X] = \exp(X\beta)$
+
+- The challenge with non-linear models is that the marginal effect can depend on $X$
+
+Likelihood ratio tests, AIC, BIC
+
+## Week 3: limited dependent variables and censored data
+
+Logistic regression
+
+- Careful with interactions, be comfortable with computing marginal effects (that is, the change in the *proability* of $y$ for some change in $X$)
+
+- Marginal effect in logit:
+
+$$
+\frac{\partial \Pr(y_i = 1|X_i)}{\partial X_{ij}} = \frac{\exp(X_i\beta)}{1+\exp(X_i\beta)}\times\left[1 - \frac{\exp(X_i\beta)}{1+\exp(X_i\beta)}\right]\beta_j
+$$
+
+Heckman's two step estimator to correct for selection bias
+
+## Week 4: the model development process
+
+Don't forget the big picture: the model is just a way to get to the decision making process
+
+There are lots of models out there (too many to learn in six weeks)
+
+Your job is to at least be *familiar* with the common ones (not necessarily experts, yet) and know how to handle the assumptions or nuances if needed
+
+**Make sure to use the model!**
+
+Resampling techniques: cross-validation
+
+## Week 5: endogeneity
+
+What is it? Why is it a problem? What are the implications?
+
+Using instrumental variables and 2SLS to correct the simultaneity bias
+
+How do you find good instruments?
+
+How do you know you have a good instrument?
+
+## Week 6: panel data, diff-in-diff, and RD design
+
+Panel data structure
+
+Fixed effects and random effects models
+
+What are the assumptions of each?
+
+Diff-in-Diff: how to estimate, how to interpret the treatment effect (which is just the coefficient on the interaction term)
+
+Regression discontinuity: what is the output telling you? what are the pitfalls of this analysis?
+
+## Final exam tips I: the structure
+
+The final exam is not meant to be tricky.
+
+The focus is on interpreting and using model output.
+
+Most of the questions will probably be scenario based, where you are the manager of some analyst who has some questions about a project or output.
+
+ - Using the output, see if they are setting up the analysis correctly.
+
+ - Or check to see if there are not gaping holes in the analysis.
+
+About 30 multiple choice questions.
+
+## Final exam tips II: the questions
+
+Don't forget the basics, I'll probably ask relatively simple questions on linear regression output.
+
+Any interpretation of plots will be painfully obvious - in the real world there are subtler differences but not on the exam.
+
+Be comfortable calculating marginal effects, for linear models of course and logistic regression.
+
+Recognize when endogeneity might be a problem and what to do about it (e.g., Heckman selection, 2SLS, etc.).
+
+Of course, this list is not complete - it is meant to give you some idea of the structure of what to expect.
+
+## Final exam tips III: the grades
+
+Don't fight it - just study a bit every day and take it as it comes.
+
+This is graduate school, my job is to make the course difficult and your job is to try your best.
+
+I already have evidence of learning through the group projects, so don't freak out if your grade on the exam is lower than expected.
+
+**Write out your cheat sheet** - you learn things better this way versus typing
+
+## Final exam tips IV: the mind games
+
+Relax, relax, and relax. Do not try to cram.
+
+Deep breaths and make sure to do something fun.
+
+- e.g., the official MAST 6251 Spotify playlist
+
+Inspirational movie suggestions
+
+- http://www.takeeverywave.com/
+
+- *As I AM: The Life and Times of DJ AM*
+
+- Whiplash
+
+Dig deep! It takes a fair amount of work to earn an A.
+
+## Final words of encouragement
+
+This class is not easy, because the topic is not easy
+
+There are many, many, many methods out there to analyze specific situations
+
+The real world is complicated, any attempt to represent the real world through a model will be difficult
+
+Keep at it - become familiar with mere exposure effect
+
+Part of the first hurdle is figuring out what you didn't know exist, you can always go back later to work out the details (see the textbook, or start Googling)
+
+## Good luck
+
+<!-- # Extra: more on treatment effects -->
+
+<!-- ## Treatment effects -->
+
+<!-- The area of **treatment evaluation** or **treatment effects** deals specifically with measuring the impact of some intervention on an outcome of interest -->
+
+<!-- The intervention can be randomly assigned (through an experiment) or not (in observational data) -->
+
+<!-- Generally there is some aspect of the intervention that allows us to make a causal interpretation of the coefficients -->
+
+<!-- Note: there are people that dedicate their whole careers to this one topic, I am presenting it mostly so you can see what is out there -->
+
+<!-- ## Measuring treatment effects -->
+
+<!-- Let $D$ be an indicator variable for whether a treatment was received, $D = 1$, or not, $D = 0$ -->
+
+<!-- Our regression model becomes -->
+
+<!-- $$ -->
+<!-- y = X\beta + \alpha D + \varepsilon -->
+<!-- $$ -->
+
+<!-- In this model, $\alpha$ simply measures the value of the treatment effect -->
+
+<!-- ## What's so different? -->
+
+<!-- In the prior slide, $\alpha$ is just a coefficient on an indicator variable. -->
+
+<!-- So how is this different from what we've been talking about? -->
+
+<!-- The analysis is not different at all. The mechanics are the same. -->
+
+<!-- What's different is the the framework of the analysis. -->
+
+<!-- Treatment evaluation is more specific on what exactly is *observed* and *unobserved* -->
+
+<!-- ## Setting up the framework -->
+
+<!-- In the simplest case, we observe $(y_i,X_i,D_i)$ for $i = 1\ldots n$ individuals -->
+
+<!-- Interest is in the impact of a change in $D$ on $y$, holding $X$ constant -->
+
+<!-- The challenge is that no individual is observed in both states: when $D = 1$ and when $D = 0$ -->
+
+<!-- - Example: what is the impact of a promotion on a customer's behavior? We'll never see the *same* customer respond to a "no promotion" scenario and also respond to a "promotion" scenario -->
+
+<!-- Because of this, causal inference is carried out in terms of *counterfactuals*: how does the outcome of an individual change **if** they were to receive the treatment versus if they were not -->
+
+<!-- Don't get stuck on the details though - most of this is just reframing what we already know in a slightly different interpretation -->
+
+<!-- ## Measuring treatment effects -->
+
+<!-- Define $\Delta$ as the difference in the outcome between the treated ($y_1$) and untreated ($y_0$) states: -->
+
+<!-- $$ -->
+<!-- \Delta  = y_1 - y_0 -->
+<!-- $$ -->
+
+<!-- In most situations, $\Delta$ is not directly observable because no individual can be observed in both states. -->
+
+<!-- Instead, interest lies in the **average treatment effect (ATE)** and the **average treatment effect on the treated (ATET)**: -->
+
+<!-- $$ -->
+<!-- \begin{aligned} -->
+<!-- \text{ATE} &= \mathbb{E}[\Delta] = \mathbb{E}[y_1|X,D=1] - \mathbb{E}[y_0|X,D=0]\\ -->
+<!-- \text{ATET} &= \mathbb{E}[\Delta|D=1] = \mathbb{E}[y_1|X,D=1] - \mathbb{E}[y_0|X,D=1]\\ -->
+<!-- \end{aligned} -->
+<!-- $$ -->
+
+<!-- ## Notice the difference -->
+
+<!-- ATE measures the change in the outcome between between those who are treated and those who are not -->
+
+<!-- ATET measures the change in the outcomes of those who have been treated *versus if they were not treated* -->
+
+<!-- This is where things get messy: -->
+
+<!-- $\mathbb{E}[y_0|X,D=0]$ can be estimated if it is not already observed -->
+
+<!-- $\mathbb{E}[y_0|X,D=1]$ is simply not observable: what would individuals who got the treatment done if they had not been treated? -->
+
+<!-- ## To clarify -->
+
+<!-- Note that I have still not said whether customers are randomly assigned to $D$. -->
+
+<!-- The idea of measuring "treatment effects" still encompasses situations where we need to deal with, say, selection bias -->
+
+<!-- ## Let's use our loyalty program as an example -->
+
+<!-- We have transaction data from customers at our firm -->
+
+<!-- Some of the customers decide to join the loyalty program -->
+
+<!-- Interest is in the change in spend of those that joined -->
+
+<!-- Here the 'treatment' is being in the loyalty program -->
+
+<!-- Transactions are associated with an individual through a credit card, so we observe transactions both before and after joining the LP -->
+
+<!-- ## The terms explained -->
+
+<!-- $\mathbb{E}[y_1|X,D=1]$: the sales from those who join the LP (observed) -->
+
+<!-- $\mathbb{E}[y_0|X,D=0]$: the sales from those who don't join the LP (observed) -->
+
+<!-- $\mathbb{E}[y_1|X,D=0]$: the sales from those joined the LP, *if they had not joined* -->
+
+<!-- $\mathbb{E}[y_0|X,D=1]$: the sales from those who didn't join the LP, *if they had joined* -->
+
+<!-- ## Dealing with the unobserved terms -->
+
+<!-- Randomization solves these issues -->
+
+<!-- - Randomly assigning people to be in the loyalty program (or not) helps us -->
+
+<!-- - We now have information on the two unobserved terms -->
+
+<!-- This implies that estimates of ATE and ATET are now consistent (that is, correct) -->
+
+<!-- ## Observational data needs other approaches -->
+
+<!-- **Matching and propensity scoring**: estimate the probability that an individual receives the treatment and then match individuals based on observed characteristics and compare treatment effects -->
+
+<!-- **Heckman selection model**: estimate the probability that an individual receives the treatment and correct second stage model using inverse Mills ratio -->
+
+<!-- ## Recap on treatment effects -->
+
+<!-- Understanding "treatment effects" takes more than a couple of hours -->
+
+<!-- You are already familiar with most of the techniques, there are just some more extensions -->
+
+<!-- This is showing you what you don't know -->
+
+<!-- Next we'll get into two specific methods in this area that will be most applicable to you -->

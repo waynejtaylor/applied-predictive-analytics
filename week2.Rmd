@@ -1,0 +1,868 @@
+---
+title: "Week 2: Transformations and Nonlinear Regression"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+---
+
+## Today's objectives
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+library(car)
+library(readxl)
+```
+
+Transforming variables
+
+Polynomial regression
+
+Nonlinear regressions
+
+Maximum likelihood estimation
+
+Generalized Linear Models (GLMs)
+
+Nonlinear model evaluation
+
+# Data Transformations
+
+## Overview
+
+In the real world, it is common for there to exist violations on the linear model assumptions
+
+- The most common issue is a non-linear relationship between $X$ and $y$ and non-constant variance
+
+Transforming data fixes these issues (or attempts to) and still allows us to use the linear model framework
+
+- Examples: Regress $\ln(y)$ onto $X$, or $y$ on $x_1 + x_1^2$ rather than $x_1$ alone
+
+This is a trial and error approach: try a transformation, see if it fixed the model, and then try another transformation if it doesn't work
+
+- Common transformations: $\ln(y),1/y,\sqrt{y},x^c$
+
+## Do I transform $X$ or $y$?
+
+We typically transform the independent variables, $X$, in order to linearize the relationship between $X$ and $y$.
+
+Transformations on the dependent variable, $y$, are generally done to:
+
+1) Linearize the relationship
+
+2) Normalize the variance
+
+3) Stabilize the variance
+
+## Marketing example: product recall
+
+13 subjects were asked to view a set of products on a shelf display
+
+The subjects were then asked to recall the items at various times up to a week later
+
+$y$ is the proportion of products correctly recalled
+
+$x$ is the time, in minutes, since the shelf was looked at
+
+There is little concern with autocorrelated errors (why?), so let's check the residuals vs. fitted plot.
+
+```{r}
+productRecall = read.delim("data/productrecall.txt")
+```
+
+## What's the data look like?
+
+```{r,echo=FALSE}
+ggplot(productRecall,aes(time,prop)) + 
+  xlab("Time Since Viewing the Product (minutes)") + ylab("Proportion of Items Recalled") +
+  geom_line() + theme_bw(15)
+```
+
+## Residuals vs. fitted shows nonlinearity
+
+```{r,echo=FALSE}
+out = lm(prop~time,productRecall)
+plot(out,which=1)
+```
+
+## Transforming $x$
+
+The plots suggest that the major problem is one of a non-linear relationship between $x$ and $y$
+
+To fix this, maybe the relationship between $y$ and $\ln(x)$ is linear, in which case our model assumptions would hold
+
+```{r,warning=FALSE}
+productRecall = productRecall %>% 
+  mutate(ltime = log(time))
+out_logX = lm(prop~ltime,productRecall)
+```
+
+## $y \sim \ln(x)$ with best fit line
+
+```{r,echo=FALSE,message=FALSE}
+ggplot(productRecall,aes(log(time),prop)) + geom_point() + theme_bw(15) + 
+  geom_smooth(method = "lm",se = FALSE)
+```
+
+## Recheck residuals vs. fitted
+
+Big improvement, variance appears evenly distributed
+
+```{r,echo=FALSE}
+plot(out_logX,which=1)
+```
+
+## Using the model
+
+Some questions of interest:
+
+1) What is the relationship between the time since a consumer views a set of products and the proportion of products they remembered?
+
+2) Is there an association between these variables?
+
+3) What proportion of products could be expected to be remembered after two days?
+
+4) What is the change in the expected proportion of products memorized if the time increases by a factor of 5?
+
+## 1) Describe the relationship
+
+The proportion of correctly recalled words is negatively linearly related to the natural log of the time since the products were viewed. 
+
+Not surprisingly, as the natural log of time increases, the proportion of recalled products decreases.
+
+## 2) Is there a relationship?
+
+Check the $F$-test of the regression.
+
+Recall that the null hypothesis of this test is that *all* of the coefficient values equal zero.
+
+What can we say?
+
+```{r,echo=FALSE}
+tidy(round(anova(out_logX),2))
+```
+
+## 3) What is $\mathbb{E}[y|x = 2 \text{ days}]$
+
+Careful, make sure you input the *natural log* of time into the model.
+
+```{r}
+predData = data.frame(ltime = log(2*24*60))
+pred = predict(out_logX,predData,interval="predict")
+round(pred,3)
+```
+
+We are 95% confident that after 2 days a consumer will recall between 16.0% and 27.1% of the products.
+
+## 4) What if time increases by a factor of 5?
+
+$$
+\begin{aligned}
+&\left[\beta_0 + \beta_1\ln(5x)\right] - \left[\beta_0 + \beta_1\ln(x)\right]\\
+&=\beta_1\left[\ln(5x) - \ln(x)\right]\\
+&=\beta_1\ln(5x/x)\\
+&=\beta_1\ln(5) \\
+&=-.07923 * \ln(5) \\
+&= -.128
+\end{aligned}
+$$
+We expect the percentage of products to be recalled to decrease by 12.8% for each five fold increase in time since seeing the display.
+
+## Build a 95% confidence interval for this prediction
+
+```{r}
+n = 13
+beta1 = tidy(out_logX)[2,2]
+se1   = tidy(out_logX)[2,3]
+tstar = qt(.975,n-2)
+
+beta1*log(5) - tstar*se1
+beta1*log(5) + tstar*se1
+```
+
+We can be 95% confident that with a five fold increase in time, the percentage of products recalled will decline by 12.2% to 13.3%.
+
+## Polynomial regression
+
+One of the most common uses of multiple regression is **polynomial regression**
+
+This is to accommodate the nonlinear relationships between a single variable and the dependent variable
+
+General forms of polynomials:
+
+- Linear: $\beta_0 + \beta_1x$
+
+- Quadratic: $\beta_0 + \beta_1x + \beta_2x^2$
+
+- Cubic: $\beta_0 + \beta_1x + \beta_2x^2 + \beta_3x^3$
+
+- Quartic: $\beta_0 + \beta_1x + \beta_2x^2 + \beta_3x^3 + \beta_4x^4$
+
+## Quadratic relationship: $y = x + x^2 + \varepsilon$
+
+```{r,echo=FALSE}
+n = 100
+x = runif(n,-5,5)
+y2 = x + x^2 + rnorm(n)
+ggDat = data.frame(x=x,y=y2)
+ggplot(ggDat,aes(x,y)) + geom_point() + theme_bw(15)
+```
+
+## Some points to remember with polynomial regression I
+
+Never exclude a lower polynomial
+
+- If $x^3$ is in the model, $x^2$ and $x$ should be included as well
+
+Add the *minimum* number of polynomials as possible
+
+- Don't simply add more polynomials because it improves the fit - try to represent the relationship as honestly as possible
+
+Be extra careful about extrapolating beyond the range of $x$
+
+- With higher order polynomials, the predictions become very volatile very quickly
+
+## Some points to remember with polynomial regression II
+
+Coefficients are not interpreted in the usual way
+
+- In multiple regression the coefficients represent the marginal effect *while holding the other variables constant*
+
+- This is impossible when you have $x$ and $x^2$ as two variables
+
+- This won't affect the prediction of $y$, just the interpretation of the coefficients
+
+## Some points to remember with polynomial regression III
+
+The various polynomials on $x$ will be correlated, and therefore may create serious multicollinearity problems
+
+- If the standard errors blow up after adding a polynomial, this is likely a concern
+
+- Monitor the Variance Inflation Factor
+
+- As with before, with multicollinearity it becomes harder to attribute a change in $x$ with a change in $y$ to a single variable
+
+## Polynomial example: customer spend
+
+How is the average monthly spend related to the number of years the customer is active with the firm?
+
+Data from 78 customers with:
+
+$y$: average monthly spend
+
+$x$: years since first transaction with the firm
+
+## Scatterplot
+
+```{r,echo=FALSE}
+quadspend = read.table("data/quadraticspend.txt",header=TRUE)
+ggplot(quadspend,aes(years,spend)) + geom_point() + theme_bw(15)
+```
+
+## Linear regression results
+
+```{r}
+out = lm(spend ~ years, quadspend)
+```
+
+```{r,echo=FALSE}
+glance(out) %>% mutate_all(.,round,3) %>% select(1:5)
+tidy(out) %>% mutate_at(-1,round,3)
+```
+
+## Polynomial regression results
+
+```{r}
+out2 = lm(spend ~ poly(years,2), quadspend)
+```
+
+```{r,echo=FALSE}
+glance(out2) %>% mutate_all(.,round,3) %>% select(1:5)
+tidy(out2) %>% mutate_at(-1,round,3)
+```
+
+## Comparing the fit
+
+```{r,echo=FALSE}
+ggplot(quadspend,aes(years,spend)) + geom_point() + theme_bw(15) + geom_smooth(method = "lm", se = FALSE, col = "dodgerblue") + 
+geom_smooth(method = "lm", formula = y ~ poly(x,2), se = FALSE , col = "red")
+```
+
+## Transforming $y$
+
+As mentioned, transformations on $y$ are generally done to normalize the residuals or control non-constant variance.
+
+As with other transformations, it is important to understand how the transformation affects the interpretation of the variables.
+
+## Simple example: Income and Education Expenditures
+
+What is the relationship between per-capita income and per-capita education expenditures?
+
+The 51 observations are the U.S. states plus Washington, D.C. in 1970.
+
+```{r}
+data("Anscombe") #from the car package
+out    = lm(education~income,Anscombe)
+```
+
+## Oftentimes the distribution of $y$ provides hints
+
+```{r,echo=FALSE,warning=FALSE,error=FALSE,message=FALSE}
+ggplot(Anscombe,aes(x=education)) + geom_histogram(fill = "dodgerblue") + theme_bw(15)
+```
+
+## Heteroskedasticity in Residual vs. Fitted plot
+
+```{r,echo=FALSE}
+plot(out,which=1)
+```
+
+## Let's try $\ln(y) ~ x$
+
+```{r,echo=FALSE}
+outlny = lm(log(education)~income,Anscombe)
+plot(outlny,which=1)
+```
+
+## Using the model
+
+```{r,echo=FALSE}
+glance(outlny) %>% mutate_all(round,3)  %>% select(1:5)
+tidy(outlny) %>% mutate_at(-1,round,4)
+```
+
+## Exponentiate to return to original units
+
+What is the expected per capita spend on education if the per capita income is $4,000?
+
+$$
+\begin{aligned}
+\ln(y) &= \beta_0 + \beta_1x \\
+y &= \exp(\beta_0 + \beta_1x) 
+\end{aligned}
+$$
+
+Which means...
+
+$$
+\begin{aligned}
+\mathbb{E}[y|x = 4000] &= \exp(4.33 + .0002848\times 4000)\\
+&= 237.27
+\end{aligned}
+$$
+
+## Price elasticity
+
+Linear model: $y = \beta_0 + \beta_1x_1$
+
+- $\beta_1$ is the change in $y$ per unit change in $x$
+
+Log-Log model: $\ln(y) = \beta_0 + \beta_1 \ln(x_1)$
+
+- $\beta_1$ is the change in $\ln(y)$ associated for a unit change in $\ln(x)$
+
+- Alternatively, $\beta_1$ is the **percent** change in $y$ for each **percent** change in $x$
+
+- This marginal effect is known as an **elasticity**
+
+## Orange Juice Sales
+
+```{r,echo = FALSE}
+juice = read_excel("data/juice.xlsx") %>% mutate(Sales=exp(LogSales), Price=exp(LogPrice))
+out = lm(Sales~Price,juice)
+ggplot(juice,aes(Price,Sales)) + geom_point() + theme_bw(15)
+```
+
+## Residuals vs. Fitted
+
+```{r,echo=FALSE}
+plot(out,which = 1)
+```
+
+## Log-Log Transformation
+
+```{r,echo=FALSE}
+ggplot(juice,aes(LogPrice,LogSales)) + geom_point() + theme_bw(15)
+```
+
+## Log-Log Residuals vs. Fitted
+
+```{r,echo=FALSE}
+outloglog = lm(LogSales~LogPrice,juice)
+plot(outloglog,which = 1)
+```
+
+## Using the model
+
+```{r}
+tidy(outloglog) %>% mutate_at(-1,round,3)
+```
+If the price is $2, the predicted sales is:
+$$
+\begin{aligned}
+\ln(\widehat{\text{Sales}}) &= 4.81 - 1.75\ln(2) \\
+&= 4.81 - 1.75(.69) \\
+&= 3.60 \\ 
+\widehat{\text{Sales}} &= \exp(3.60)\\
+&= 36.49
+\end{aligned}
+$$
+
+## Double check elasticity
+
+Say price increases by 1%, what is the change in sales?
+
+$$
+\begin{aligned}
+\ln(\widehat{\text{Sales}}) &= 4.81 - 1.75\ln(2\times1.01) \\
+\widehat{\text{Sales}} &= \exp(3.58)\\
+&= 35.87
+\end{aligned}
+$$
+
+$36.49 / 35.87 - 1 \approx .0175 = \hat{\beta_1}$
+
+# Nonlinear Regressions
+
+## Overview
+
+So far, we have been only considering variables that are a linear combination of each other.
+
+Now we'll extend into examples where the function in $f(X\beta)$ is some non-linear function.
+
+## Motivating example: Poisson Regression
+
+The Poisson distribution is appropriate when the dependent variable $y$ takes only non-negative integer values $0,1,2,\ldots$
+
+This is commonly used to model **count** data. For example:
+
+- The number of people waiting in line for an event
+
+- The number of calls coming into a call center
+
+Poisson regression assumes the response variable $y$ has a Poisson distribution, and the logarithm of its expected value can be modeled by a linear combination of unknown parameters
+
+This model is sometimes known as a log-linear model, especially when used to model contingency tables
+
+## Poisson density
+
+$$
+f(y|\lambda) = \frac{e^{-\lambda}\lambda^y}{y!},\space \space \space y=0,1,2,\ldots 
+$$
+
+In this distribution, it turns out that expected value and variance of the random variable $y$ is $\lambda$
+
+There is one parameter, $\lambda$, that dictates the shape of this distribution and in the Poisson regression model we allow this to vary as a function of $X$:
+
+$$
+\lambda = \exp(X\beta)
+$$
+The exponent ensures that the mean $\lambda$ is greater than 0.
+
+<!-- https://stats.idre.ucla.edu/r/dae/poisson-regression/ -->
+
+## Estimating $\beta$ with Maximum Likelihood Estimation
+
+Unlike regression, where there is a closed form solution in the estimation of the $\beta$ coefficients, there is no closed form solution in Poisson regression
+
+We estimate the $\beta$ coefficients using **maximum likelihood estimation** (MLE)
+
+MLE is a general approach: we are finding the parameters ($\hat{\beta}$) that *maximize* the *likelihood* of observing the sample
+
+Maximizing the likelihood the data is the same as maximizing the *log*-likelihood, and is computationally much easier and more stable
+
+The log-likelihood is often denoted $LL(\hat{\beta})$ or $LL(y|X,\hat{\beta})$
+
+## MLE in Linear Regression
+
+For clarity let's see how this relates to our well known linear regression
+
+The linear model states that $y = X\beta + \varepsilon$, where $\varepsilon \sim N(0,\sigma^2)$
+
+This is the same as saying $y \sim N(X\beta,\sigma^2)$
+
+The probability density for a normally distributed random variable is:
+
+$$
+f(y|\mu,\sigma^2) = \frac{1}{\sqrt{2\pi\sigma^2}} \exp \left[\frac{-(y-\mu)^2}{2\sigma^2}\right]
+$$
+
+## Linear Regression Likelihood
+
+The likelihood of observation $i$ given $\beta$ and $\sigma^2$ is:
+
+$$
+L(y_i|X,\beta,\sigma^2) = \frac{1}{\sqrt{2\pi\sigma^2}} \exp -\left[\frac{(y_i-X_i\beta)^2}{2\sigma^2}\right]
+$$
+Across $n$ independent observations, the likelihood of observing the data is $\prod_{i=1}^n L(y_i|X,\beta,\sigma^2)$
+
+Rather than maximize the *likelihood*, we maximize the *log-likelihood* to avoid multiplying many tiny numbers together
+
+$$
+LL(\beta) = \sum_{i=1}^n \log\left[L(y_i|X,\beta,\sigma^2)\right]
+$$
+
+## Estimating $\beta$
+
+MLE will now try to **maximize** the log-likelihood by trying searching over potential $\hat{\beta}$ parameters
+
+There are many different methods used to search over the parameter space - no need to worry about them in this course
+
+Look into the `optim()` function in `R` for more details
+
+## Let's try it in `R`
+
+```{r}
+beta   = c(3,4) #population intercept and slope
+sigma2 = 1.5    #population sigma squared
+n = 1000
+X = cbind(1,runif(n)) #simulated X
+y = X%*%beta + rnorm(n,0,sqrt(sigma2))
+```
+
+## Closed form solution - you've already seen this
+
+```{r}
+betahat    = solve(t(X)%*%X)%*%t(X)%*%y
+round(betahat,2)
+
+yhat  = X%*%betahat
+ressq = sum((y - yhat)^2)
+round(ressq/(n-ncol(X)),2)
+```
+
+## Setting up the likelihood function
+
+```{r}
+#initial guesses of betahat and sigmasqhat
+betahat    = c(0,0)
+sigmasqhat = 1
+
+#function to obtain negative log-likelihood
+LogLik_reg = function(params,y,X){
+  sigmasqhat = params[1]
+  betahat    = params[-1]
+  
+  -sum(dnorm(x = y,
+             mean = X%*%betahat,
+             sd = sigmasqhat,
+             log=TRUE))
+}
+```
+
+## Maximize the Log-Likelihood
+
+In `optim` the default is minimizing, so to maximize I minimize the *negative* log-likelihood:
+
+```{r}
+coefhat = c(1,0,0) #initialize parameters
+
+out = optim(coefhat,LogLik_reg,y=y,X=X)
+round(out$par,2)
+```
+
+## Back to Poisson regression
+
+$$
+f(y_i|X_i\beta) = \frac{\exp[-\exp(X_i\beta)]\exp(X_i\beta)^y}{y!}
+$$
+
+Negative log-likelihood in R:
+```{r}
+LogLik_pois = function(betahat,y,X){
+  -sum(dpois(x = y, 
+             lambda = exp(X%*%betahat),
+             log=TRUE))}
+```
+
+## Example: Shark Attacks
+
+<!-- https://onlinecourses.science.psu.edu/stat504/node/170/ -->
+
+<!-- http://cameron.econ.ucdavis.edu/racd/simplepoisson.pdf -->
+
+<!-- http://www.stat.umn.edu/geyer/5931/mle/seed2.pdf -->
+
+<!-- https://www.stat.ubc.ca/~rollin/teach/538A/PoissonReg.html -->
+
+Are shark attacks increasing?
+
+You have information on the total shark attacks in Florida between 1946 and 1999.
+
+```{r}
+sharks = read.table("data/sharkattacks.txt",
+                    header = TRUE)
+```
+
+## Looks dangerous out there
+
+```{r,echo=FALSE}
+ggplot(sharks,aes(Year,Attacks)) + geom_line() + theme_bw(15)
+```
+
+## Poisson regression model
+
+We are dealing with small, countable events, so Poisson regression model seems reasonable
+
+$y$: number of shark attacks
+
+$x$: year
+
+Since we assume $y$ follows a Poisson distribution, we have
+
+$$
+\mathbb{E}[y|\lambda] = \lambda = \exp(X\beta) 
+$$
+
+## Fitting in R
+
+Notice we use `glm()` in R, because Poisson regression is an example of a **generalized linear model** (more on this in a minute)
+
+```{r}
+out = glm(Attacks ~ Year,data = sharks,
+          family = poisson)
+```
+
+## Results
+
+```{r}
+glance(out) %>% mutate_all(.,round,3) %>% select(1:5)
+tidy(out) %>% mutate_at(-1,round,3)
+```
+
+## Actual vs. fitted
+
+```{r,echo=FALSE}
+sharks$fitted = out$fitted.values
+ggplot(sharks,aes(Year)) + 
+  geom_line(data = sharks, aes(y = Attacks)) + 
+  geom_line(data = sharks, aes(y = fitted),color="dodgerblue") + 
+  theme_bw(15)
+```
+
+
+## Using the model
+
+Using this model, how many shark attacks do you predict in the year 2020?
+
+```{r}
+newdata = data.frame(Year = 2020)
+predict(out,newdata,type="response")
+```
+
+## Verify manually if you want
+
+```{r}
+X    = c(1,2020)
+beta = out$coefficients
+lambda = exp(X%*%beta)
+
+lambda
+```
+
+Anything look fishy?
+
+# Generalized Linear Models
+
+## Overview
+
+Poisson regression is one type of **generalized linear model**
+
+GLMs are the most widely used framework in applied statistics for nonlinear regression
+
+$\mathbb{E}[y|X] = \mu = g(X\beta)$ where $g(\cdot)$ is called the **regression function**
+
+$g^{-1}(\mu) = X\beta$, where $g^{-1}(\cdot)$ is called the **link function**
+
+The link function specifies how the expected value of $y$ relates to the predicted values $X\beta$
+
+## Common link functions
+
+The response variable $y$ is assumed to follow an exponential family distribution with mean $\mu$, which is assumed to be some function of $X\beta$
+
+Model | $\sim y$ | Link Function
+------|---|-----
+Linear | Normal | $X\beta = \mu$
+Poisson | Poisson | $X\beta = \ln(\mu)$
+Logistic | Binomial | $X\beta = \ln\left(\frac{\mu}{1-\mu}\right)$
+
+## Properties of GLMs
+
+Allows for non-normal error distributions or non-constant variance
+
+Estimated with MLE because of lack of closed form solutions (unlike OLS)
+
+The *marginal* effect may depend on the value of $X$
+
+More appropriate for certain modeling scenarios
+
+- In logistic regression, we predict the probability of response $\Pr(y=1)$, which is bounded between 0 and 1
+
+- In Poisson regression, we are interested in modeling positive count values, where there typically is a long right tail (e.g., shark attacks, people waiting in line, etc.)
+
+## Advantages over OLS
+
+- We do not need to transform the response $y$ to have a normal distribution
+
+- The choice of link is separate from the choice of random component thus we have more modeling flexibility
+
+- If the link produces additive effects, then we do not need constant variance
+
+- All of the inference tools and model checking are consistent across GLMs
+
+- `glm()` in `R` fits all of these models, just change the `family` parameter depending on the link of interest
+
+## Measuring fit in GLM
+
+**Deviance** is a measure of goodness of fit in a GLM
+
+This is a generalization of sum of squared residuals from ordinary least squares
+
+To measure fit, we first need to consider three scenarios:
+
+**Null model**: This is a model with only **one** parameter (i.e., an intercept only model)
+
+**Proposed model**: The model specified
+
+**Saturated model**: Each data point has its own parameters, so there are $n$ parameter vectors to estimate (i.e., the data are fitted exactly)
+
+## Two types of deviance: null and saturated
+
+The **null** deviance compares the *saturated* model to the *null* model: 2(LL(saturated model) - LL(null model))
+
+- small null deviance $\rightarrow$ intercept only model explains the data really well
+
+The **residual** deviance compares the *saturated* model to the *proposed* model:
+2(LL(saturated model) - LL(proposed model))
+
+- small residual deviance $\rightarrow$ proposed model explains the data really well
+
+For the model to be worthwhile, we'd like to see a big decline from the null to residual deviance: this implies that there is a large improvement in the log-likelihood by adding variables to the intercept
+
+## Likelihood ratio test
+
+To test that the model is a *significant* improvement from an intercept only model, we could conduct a **likelihood ratio test**
+
+This is a test to quantify the significance in the likelihood improvement when variables are added to a model
+
+Formally:
+
+$$
+\begin{aligned}
+H_0: \beta &= \beta^A \\
+H_1: \beta &= \beta^B 
+\end{aligned}
+$$
+
+where $\beta^A$ is one vector of coefficients, and $\beta^B$ is another vector of coefficients that includes $\beta^A$: $\beta^A \subset \beta^B$
+
+## Likelihood ratio
+
+The likelihood ratio is exactly as it sounds:
+$$
+\Lambda(X) = -2\ln\left[\frac{L(\beta^A|X)}{L(\beta^B|X)}\right] = -2(LL(\beta^A|X)-LL(\beta^B|X))
+$$
+
+Our test statistic of interest is $\Lambda(X)$, which is a number between 0 and 1, and $\chi^2$ distributed with $k$ degrees of freedom, where $k$ is the additional number of parameters in the model
+
+A small ratio implies that there is a huge gain in the likelihood when the additional variables are added
+
+A ratio closer to one means that the gains in likelihood may be insignificant with the additional coefficients in $\beta^B$
+
+Use `lmtest::lrtest(out)` in `R`
+
+## Verify in R
+
+```{r}
+#intercept only model
+out_int = glm(Attacks ~ 1,
+              data = sharks, family = poisson)
+
+#test statistic
+tstat = as.numeric(-2*(logLik(out_int)-logLik(out)))
+#notice this is the same as:
+#null deviance minus residual deviance
+
+#Pr(X > t) in chi-squared distribution
+1 - pchisq(tstat,1)
+```
+
+## Other ways to compare models: AIC
+
+The **Akaike Information Criteria** (AIC) estimates *quality* of each model
+
+Tries to find a trade-off between a better fitting model and a simpler model:
+
+$$
+AIC = 2k - 2LL
+$$
+
+where $k$ is the number of parameters estimated and $LL$ is the log-likelihood of the model
+
+Given a set of models, choose the one with the lowest AIC
+
+## Other ways to compare models: BIC
+
+**Bayesian information criterion** (BIC) is closely related to AIC, but the penalty term is larger in BIC when more variables are added
+
+$$
+BIC = \ln(n)k - 2LL
+$$
+
+with $n$ observations, $k$ parameters, and a log-likelihood of $LL$
+
+Again, given a set of models pick the one with the lowest BIC
+
+## Verify with R
+
+```{r}
+out$aic
+2*2 - 2*as.numeric(logLik(out))
+
+library(stats4)
+BIC(out)
+log(nrow(sharks))*2 - 2*as.numeric(logLik(out))
+```
+
+## Takeaways I
+
+Today we reviewed transformations and how they can be used to "linearize" a non-linear relationship or address violated assumptions of the linear regression model.
+
+We then introduced *nonlinear* regressions and showed how estimation is typically done with maximum likelihood estimation due to a lack of closed form solutions.
+
+A large class of non-linear models are the *generalized linear models*, which use a link function to relate the expected value of $y$ to predicted values $X\beta$.
+
+## Takeaways II
+
+We then reviewed some of the common ways to evaluate nonlinear models: by conducting likelihood ratio tests and examining BIC and AIC.
+
+As we continue to work with these more advanced models, these themes will continue to come up.
+
+# Your Turn: Disney Wait Times
+
+## Data
+
+You work for Disney and have data on the wait times for a particular ride.
+
+On random days, Disney activated or deactivated FastPass capability in order to test its effectiveness at shifting demand and thus reducing wait times.
+
+```{r}
+load("data/disney.Rdata")
+```
+
+## Your task
+
+Complete the following:
+
+1) Make a histogram of the data, how would you describe the distribution?
+
+2) Run a Poisson regression of "waitMinutes" as a function of weekend and whether or not FastPass is activated.
+
+3) What can you say about the coefficient estimates?
+
+4) What is the predicted wait time on the weekend when there is no FastPass? Compare this to when FastPass is activated.
+
+5) What is the probability that the wait time will be less than or equal to 20 minutes during the weekend if FastPass is not used?

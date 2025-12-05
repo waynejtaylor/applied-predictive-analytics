@@ -1,0 +1,1302 @@
+---
+title: "Week 3: Limited Dependent Variables and Censored Data"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+---
+
+## Today
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+library(GGally)
+library(VGAM)
+```
+
+Logit and probit models
+
+Heckman sample selection model
+
+Tobit model for truncated and censored data are included for reference
+
+## Overview
+
+Many analyses deal with binary rather than continuous outcomes.
+
+First we review the logit and probit models, which involve modeling binary outcomes as a function of covariates.
+
+- These two models are quite similar, the only difference is the assumption on the distribution of errors
+
+Then we move into more nuanced situations, where the data may not be fully observed and therefore not representative of the population.
+
+We need models that correct for this issue, otherwise our estimates will be biased.
+
+# Logistic Regresion
+
+## Logistic regression
+
+Linear regression is just one type of linear model.
+
+Logistic regression is probably the most common statistical technique in predictive modeling.
+
+**Logistic regression: when $y$ is true or false (1/0)**
+
+Predicts binary responses:
+
+- Will the customer buy?
+- Will the customer churn?
+- Will the customer respond to the offer?
+- Profit/Loss, Win/Lose, Republican/Democrat, etc.
+
+Many phenomena we want to model are **discrete**.
+
+## Building a linear model for binary response data
+
+Recall our original model specification: $\mathbb{E}[y|X] = f(X\beta)$
+
+The response $y$ is 0 or 1, leading to conditional mean:
+
+$$
+\mathbb{E}[y|X] = p(y=1|X) \times 1 + p(y=0|X) \times 0
+                = p(y = 1|X)
+$$
+
+The expectation is a probability.
+
+We'll choose $f()$ to give values between zero and one.
+
+## Binary choice model
+
+$$
+p = P(y = 1|X) = f(\beta_0 + \beta_1x_1 + ... + \beta_px_p)
+$$
+where $f$ is a function that increases in value from zero to one.
+
+```{r, echo = FALSE,fig.height=4.5}
+cb = data.frame(x=-5:5,y=exp(-5:5)/(1+exp(-5:5)))
+ggplot(cb,aes(x,y)) + geom_line() + theme_bw(15) + 
+  ylab("Pr(y = 1)") + xlab(expression(x*beta)) + 
+  geom_text(aes(x=-.9,y = .45),size = 6,label=paste("f(",expression(x*beta),")"),parse = TRUE) + 
+  geom_vline(xintercept = 0,linetype = "dashed") + geom_hline(yintercept = .5,linetype = "dashed")
+```
+
+## Logit link
+
+We'll use the **logit** link and do **logistic regression**
+
+$$
+P(y = 1|x) = \frac{e^{X\beta}}{1+e^{X\beta}} = \frac{1}{1 + e^{-(X\beta)}}
+$$
+<!-- \frac{\exp(\beta_0 + \beta_1x_1 + ... + \beta_px_p)} {1 + \exp(\beta_0 + \beta_1x_1 + ... + \beta_px_p)} -->
+
+The logit link for $f()$ is common partly because of its mathematical convenience.
+
+When $p = P(y = 1|X)$:
+$$
+\log\left[\frac{p}{1-p}\right] = \beta_0 + \beta_1x_1 + ... + \beta_px_p
+$$
+So the model is a linear model for the **log-odds**
+
+## Example: Marketing for a Bank
+
+<!-- https://www.kaggle.com/c/marketing-data/data -->
+
+```{r,echo=FALSE}
+bank_train = read.csv2("data/bank_train.csv")
+bank_test = read.csv2("data/bank_test.csv",header = FALSE)
+colnames(bank_test) = colnames(bank_train)[-ncol(bank_train)]
+
+bank_train$y = as.character(bank_train$y)
+bank_train$y[bank_train$y == "yes"] = "1"
+bank_train$y[bank_train$y == "no"] = "0"
+bank_train$y = as.numeric(bank_train$y)
+
+
+# contact
+# campaign
+# poutcome
+# age
+# marital
+# summary(glm(y~contact+campaign+poutcome+age+marital+age*contact,bank_train,family='binomial'))
+# summary(glm(y~age*contact,bank_train,family='binomial'))
+```
+
+You work with a bank trying to get customers to enroll in a specific product (a bank term deposit).
+
+You have some data on the success of a marketing campaign where the customers were called directly to enroll in the service.
+
+The expected revenue from each successful conversion is $30.
+
+If the cost of contacting a customer is $5 per call, who should we market to?
+
+## Data structure
+
+*y*: did the client subscribe?
+
+*contact*: contact type (cellular or telephone)
+
+*campaign*: number of contacts performed during this campaign for this client
+
+*poutcome*: outcome of the *prior* campaign (failure, nonexistent, success)
+
+*age*: numeric
+
+*marital*: marital status (divorced, married, single, unknown)
+
+## Exploratory analysis: contact type
+
+How does the enrollment rate vary with the contact type?
+
+This can be done with a simple table:
+
+```{r}
+round(prop.table(table(bank_train$contact,
+                       bank_train$y),margin = 1),2)
+```
+
+## Number of contacts performed
+
+Use "jitter" for points that can overlap and set alpha levels for layered points.
+
+What does this say?
+
+```{r,echo=FALSE,fig.height=4.5}
+ggplot(bank_train,aes(campaign,y)) + 
+  geom_point(position=position_jitter(height=0.03, width=0),alpha=.3) + theme_bw(15) + ylab("1 = subscribe")
+
+```
+
+## Potential interaction between age and contact type
+
+```{r,echo=FALSE}
+ggplot(bank_train,aes(age,y,color=contact)) + geom_point(position=position_jitter(height=0.03, width=0)) + 
+ stat_smooth(method="lm", formula=y~x,alpha=0.2, size=2, aes(fill=contact)) + theme_bw(15) + ylab("1 = subscribe")
+```
+
+## Estimate the model
+
+```{r,echo = FALSE,warning=FALSE}
+regBank = glm(y~contact+campaign+poutcome+
+              age+marital+age*contact,
+            bank_train,family=binomial)
+tidy(regBank) %>% mutate(estimate = round(estimate,2),
+                         statistic = round(statistic,2),
+                         p.value = round(p.value,3),
+                         std.error = NULL)
+```
+
+## How to interpret the coefficients
+
+Remember: the coefficients of a logistic regression apply to a linear model of **log odds** against a group of predictor variables:
+$$
+\text{logit}(p) = \log\left[\frac{p}{1-p}\right] = \beta_0 + \beta_1x_1 + ... + \beta_px_p
+$$
+
+If we want to convert this to a probability we need to translate back to $p$:
+
+$$
+p = \frac{\exp(\beta_0 + \beta_1x_1 + ... + \beta_px_p)} {1 + \exp(\beta_0 + \beta_1x_1 + ... + \beta_px_p)}
+$$
+
+## Try it with the intercept
+
+Our model's intercept has a coefficient of about -2.5.
+
+Assume for the moment that this was the only predictor in the model. We would have:
+
+$$
+p = \frac{\exp(-2.5)}{1+\exp(-2.5)} = .0759
+$$
+This means the probability of enrolling, when all other variables are set to zero (or the "base" cases for categorical variables), the probability of enrollment is 7.6%
+
+## Verify this in R: Does it Make Sense?
+
+`regBank` contains the `glm` output.
+
+```{r}
+#make a base case data frame
+regdf = data.frame(contact='cellular',campaign=0,
+                   poutcome='failure',age=0,
+                   marital='divorced')
+
+#predict the log-odds:
+predict(regBank,regdf)
+
+#predict the probability:
+predict(regBank,regdf,type="response")
+```
+
+<!-- Age can never be zero, so this is an unrealistic scenario, use the mean or median level of numeric values -->
+
+
+## Interpretting other coefficients
+
+A one unit increase in the variable results in a $\beta$ increase in the *log-odds* or an $\exp(\beta)$ increase in the *odds* ratio ($p/(1-p)$).
+
+Try it with the age:
+
+$\beta_{\text{age}} = .01947$
+
+Move age from 30 to 31, and 50 to 51
+```{r}
+regdfAge = data.frame(contact='cellular',campaign=0,
+              poutcome='failure',age=c(30,31,50,51),
+              marital='divorced')
+predAge  = predict(regBank,regdfAge)
+predAge
+```
+
+## Log-odds interpretation looks good
+
+$\beta_{\text{age}} = .01947$
+
+```{r}
+#age 31 minus age 30 
+predAge[2] - predAge[1]
+
+#age 51 minus age 50
+predAge[4] - predAge[3]
+```
+
+## Careful with the probabilities
+
+Due to the non-linear transformation when converting to probabilities, the impact on the **probability** of conversion depends on **where** the change occurred:
+
+```{r}
+predAge_pr  = predict(regBank,regdfAge,type="response")
+predAge_pr[2] - predAge_pr[1]
+predAge_pr[4] - predAge_pr[3]
+```
+
+## "campaign" response probabilities are non-linear too
+
+```{r,echo=FALSE}
+campaign_range = seq(min(bank_train$campaign),max(bank_train$campaign))
+regdfCampaign = data.frame(contact='cellular',campaign=campaign_range,
+                           poutcome='failure',age=mean(bank_train$age),marital='divorced')
+campaign_prob = predict(regBank,regdfCampaign,type="response")
+
+qplot(campaign_range,campaign_prob) + theme_bw(15) + geom_line() + 
+  xlab("Number of Contacts") + ylab("Probability of Conversion")
+```
+
+## Logistic regression model diagnostics
+
+No single best measure, but here are the common ones:
+
+1) Pseudo-$R^2$
+
+2) Predicted vs. Actual
+
+3) ROC Curve
+
+## Pseudo-$R^2$
+
+**Pseudo-$R^2$** is the generalization of $R^2$ from linear regression models to nonlinear models.
+
+The measure ranges from 0 to just under 1, with values closer to zero indicating that the model has no predictive power (meaning the average value of $y$ is just as effective).
+
+$$
+\text{Pseudo-}R^2 = 1 - \frac{LL(\hat{\beta})}{LL(\bar{y})}
+= 1-\frac{\sum_iy_i\ln \hat{p}_i + (1-y_i)\ln(1-\hat{p}_i)}{N\left[\bar{y}\ln\bar{y} + (1-\bar{y})\ln(1-\bar{y})\right]}
+$$
+
+Question: why is the average used as a benchmark?
+
+## Pseudo-$R^2$ in R
+```{r}
+p = predict(regBank,bank_train,type="response")
+y = bank_train$y
+ybar = mean(y)
+N    = length(y)
+
+1 - sum(y*log(p) + (1-y)*log(1-p))/
+    (N*(ybar*log(ybar)+(1-ybar)*log(1-ybar)))
+
+```
+
+Rough rule of thumb: .2 to .4 is a pretty good fit. But it really depends on the application - better for model comparison rather than model evaluation. 
+
+## Predicted vs. actual in classification matrix
+
+Compare the fitted and actual values in a classification matrix
+
+If $p_i > .5$ then set the prediction to 1, otherwise 0
+
+```{r}
+predBank = predict(regBank,bank_train,type="response")
+predBank[predBank>.5] = "yes"
+predBank[predBank<=.5]  = "no"
+accuracy = table(predBank,bank_train$y)
+accuracy
+sum(diag(accuracy))/sum(accuracy)
+```
+
+## Predicted outcomes with ROC curve
+
+The concept of ROC (Receiver Operating Characteristic) curve originated in the field of signal detection.
+
+A diagnostic model looks for a particular "signal" and ignores other events called "noise".
+
+ . | Reality + | Reality - 
+--- | --- | ---
+Model + | True Positive | False Positive 
+Model - |  False Negative | True Negative
+
+**True positive rate** or "hits": proportion of true positives that are correctly considered positive: TP/(TP+FN)
+
+**False positive rate** or "false alarms": proportion that are predicted positive but are in fact negative: FP/(FP+TN)
+
+## More on ROC
+
+A good model has a lot of "hits" relative to "false alarms"
+
+The **ROC curve** is created by plotting the true positive rate (TPR) against the false positive rate (FPR) at various threshold settings.
+
+For example, predict $y=1$ only if the model's probability is greater than .99.
+
+- We reduce the number of false positives but increase the number of false negatives 
+
+Or, predict $y=1$ if the model's probability is greater than .2.
+
+- We reduce the number of false negatives but increase the number of false positives
+
+## ROC curve
+
+Ideally the curve hugs the top left corner, indicating a high true positive rate and low false positive rate. 
+
+```{r,echo=FALSE}
+labels = bank_train$y==1
+scores = predict(regBank,bank_train)
+labels = labels[order(scores, decreasing=TRUE)]
+df = data.frame(TPR=cumsum(labels)/sum(labels),
+                FPR=cumsum(!labels)/sum(!labels), labels)
+
+qplot(FPR,TPR,data=df) + theme_bw(15) + geom_abline(intercept = 0,slope = 1)
+```
+
+<!-- https://stats.idre.ucla.edu/stata/webbooks/logistic/chapter3/lesson-3-logistic-regression-diagnostics/ -->
+
+## Make a decision
+
+Is this campaign profitable?
+
+Answer: depends on who we're marketing to...
+```{r,echo=FALSE}
+
+# contact: contact type (cellular or telephone)
+# campaign: number of contacts performed during this campaign for this client
+# poutcome: outcome of the *prior* campaign (failire, nonexistent, success)
+# age: numeric
+# marital: marital status (divorced, married, single, unknown)
+
+df = data.frame(contact = c('cellular','cellular','cellular','telephone','telephone'),
+           campaign= c(1,1,1,2,1),
+           poutcome= c('nonexistent','failure','success','nonexistent','failure'),
+           age     = c(18,47,35,51,65),
+           marital = c('married', 'single', 'married', 'married', 'unknown'))
+df$pred = round(predict(regBank,df,type="response"),2)
+df
+```
+
+## Mass marketing strategy
+
+Expected revenue per call: $30
+
+Cost per call: $5
+
+Expected profit: \$30 x probability of conversion - \$5
+
+Market to customer $i$  when...
+$$
+30 \times \hat{p_i} - 5 \ge 0
+$$
+or 
+
+$$
+30 \times \hat{p_i} \ge 5
+$$
+
+If \$30 x probability of converting is less than \$5 then it doesn't make sense to call the customer.
+
+## Segmentation of the customers
+
+What do you do if you have a budget to use up?
+
+Sort the customers by probability of responding and proceed down the list until the budget is spent.
+
+- The spend is prioritized on those who are most likely to respond.
+
+- How far down the list you go depends on the cost of marketing.
+
+Or, adjust the spend per customer
+
+- For example, if a customer segment has on average a 90% chance of converting, the firm could spend up to \$27 per customer in marketing and still make money.
+
+- Or, if a customer segment has a 5% chance of conversion then the firm will lose money in expectation if they spend more than \$1.50 on marketing to each customer.
+
+## One-to-one marketing
+
+Order the customers by the probability of response.
+
+Start at the top until they are no longer profitable.
+
+In this example (with a fixed $5 cost per customer), that is when Pr(response) < 16.7%
+
+```{r}
+bank_train = bank_train %>%
+  mutate(predResp = 
+    predict(regBank,bank_train,type="response")) %>%
+  arrange(.,desc(predResp))
+```
+
+## Customers sorted by pr(response)
+
+```{r,echo=FALSE}
+ggplot(bank_train,aes(1:nrow(bank_train),predResp)) + 
+  geom_line() + theme_bw(15) + geom_hline(yintercept = 5/30,linetype = "dashed") + 
+  xlab("Customer") + ylab("Pr(response)")
+```
+
+## Interactions in logistic regression
+
+Interactions involve exploring differences in differences.
+
+In linear models the interpretation is straightforward: Does the impact of variable $x_1$ *depend* on another variable $x_2$?
+
+In logistic regression the interaction can be conceptualized in terms of log-odds or odds ratio or probability.
+
+An interaction that is significant in the log-odds **may not** be significant in terms of the difference in difference of probabilities (or vice versa).
+
+## Interaction example
+
+Let's simplify our bank regression to illustrate the complexities of non-linear interactions.
+
+```{r}
+regInt = glm(y~age*contact + campaign,bank_train,
+             family='binomial')
+```
+
+```{r,echo=FALSE}
+tidy(regInt) %>% mutate(estimate = round(estimate,3),
+                        std.error = round(std.error,3),
+                        statistic = NULL,
+                        p.value = round(p.value,3))
+```
+
+## Log-Odds
+
+The interaction term is significant, indicating that the slopes for $y$ on **age** are significantly different for each **contact** level.
+
+We are holding **campaign** at zero for now.
+
+```{r,echo=FALSE}
+b0       = as.numeric(regInt$coefficients[1])
+b_age    = as.numeric(regInt$coefficients[2])
+b_tel    = as.numeric(regInt$coefficients[3])
+b_camp   = as.numeric(regInt$coefficients[4])
+b_agetel = as.numeric(regInt$coefficients[5])
+```
+
+When contact = "cellular"
+```{r}
+b0     #intercept
+b_age  #slope
+```
+
+## When contact = "telephone"
+
+Notice we add the "telephone" dummy variable to the intercept
+
+Also, the slope now includes the interaction term
+```{r}
+b0 + b_tel        #intercept
+b_age + b_agetel  #slope
+```
+
+## Graph of log-odds at varying levels of age
+
+Because the logistic regression model is linear in **log odds**, the predicted slopes do not *change* with differing values of age.
+
+```{r,echo=FALSE}
+ageVec = seq(min(bank_train$age),max(bank_train$age))
+
+ggDat = data.frame(
+logodds = c(b0 + b_age*ageVec,
+            b0 + b_tel + b_age*ageVec + b_agetel*ageVec),
+contact = c(rep("cellular",length(ageVec)),
+            rep("telephone",length(ageVec))),
+age     = rep(ageVec,2))
+
+ggplot(ggDat,aes(age,logodds,linetype = contact)) + geom_line() + theme_bw(15)
+```
+
+<!-- https://stats.idre.ucla.edu/stata/seminars/deciphering-interactions-in-logistic-regression/ -->
+
+```{r,echo=FALSE}
+
+#summary(bank_train$campaign)
+
+ggDat = ggDat %>% mutate(logoddsc1 = logodds + b_camp*1,
+                         logoddsc3 = logodds + b_camp*3,
+                         logoddsc10 = logodds + b_camp*10,
+                         logoddsc35 = logodds + b_camp*35)
+
+
+ggDat = ggDat %>% mutate(prob = exp(logodds)/(1+exp(logodds)),
+                         probc1 = exp(logoddsc1)/(1+exp(logoddsc1)),
+                         probc3 = exp(logoddsc3)/(1+exp(logoddsc3)),
+                         probc10 = exp(logoddsc10)/(1+exp(logoddsc10)),
+                         probc35 = exp(logoddsc35)/(1+exp(logoddsc35)))
+
+ggDatpDID = ggDat %>% select(contact,age,prob) %>% spread(.,contact,prob) %>% mutate(did = telephone - cellular)
+ggDatpDID1 = ggDat %>% select(contact,age,probc1) %>% spread(.,contact,probc1) %>% mutate(did1 = telephone - cellular)
+ggDatpDID3 = ggDat %>% select(contact,age,probc3) %>% spread(.,contact,probc3) %>% mutate(did3 = telephone - cellular)
+ggDatpDID10 = ggDat %>% select(contact,age,probc10) %>% spread(.,contact,probc10) %>% mutate(did10 = telephone - cellular)
+ggDatpDID35 = ggDat %>% select(contact,age,probc35) %>% spread(.,contact,probc35) %>% mutate(did35 = telephone - cellular)
+
+ggDatpDIDALL = bind_cols(ggDatpDID %>% select(age,did),
+                         ggDatpDID1 %>% select(did1),
+                         ggDatpDID3 %>% select(did3),
+                         ggDatpDID10 %>% select(did10),
+                         ggDatpDID35 %>% select(did35))
+                         
+#delta method
+library(msm)
+
+x1=b0
+x2=b_age
+x3=b_tel
+x4=b_camp
+x5=b_agetel
+
+ggDatpDIDALL$se = NA
+ggDatpDIDALL$se1 = NA
+ggDatpDIDALL$se3 = NA
+ggDatpDIDALL$se10 = NA
+ggDatpDIDALL$se35 = NA
+
+for(i in 1:nrow(ggDatpDID)){
+  agei = ggDatpDID$age[i]  
+  ggDatpDIDALL$se[i] = deltamethod(~(1/(1+exp(-(x1+x2*agei+x3*1+x4*0+x5*agei))))-
+                                 (1/(1+exp(-(x1+x2*agei+x3*0+x4*0+x5*0)))),
+                                  coef(regInt),vcov(regInt))
+  ggDatpDIDALL$se1[i] = deltamethod(~(1/(1+exp(-(x1+x2*agei+x3*1+x4*1+x5*agei))))-
+                                 (1/(1+exp(-(x1+x2*agei+x3*0+x4*1+x5*0)))),
+                                  coef(regInt),vcov(regInt))
+  ggDatpDIDALL$se3[i] = deltamethod(~(1/(1+exp(-(x1+x2*agei+x3*1+x4*3+x5*agei))))-
+                                 (1/(1+exp(-(x1+x2*agei+x3*0+x4*3+x5*0)))),
+                                  coef(regInt),vcov(regInt))
+  ggDatpDIDALL$se10[i] = deltamethod(~(1/(1+exp(-(x1+x2*agei+x3*1+x4*10+x5*agei))))-
+                                 (1/(1+exp(-(x1+x2*agei+x3*0+x4*10+x5*0)))),
+                                  coef(regInt),vcov(regInt))
+  ggDatpDIDALL$se35[i] = deltamethod(~(1/(1+exp(-(x1+x2*agei+x3*1+x4*35+x5*agei))))-
+                                 (1/(1+exp(-(x1+x2*agei+x3*0+x4*35+x5*0)))),
+                                  coef(regInt),vcov(regInt))
+  }
+
+ggDatPlotALL = bind_cols(
+  select(ggDatpDIDALL,age,did:did35) %>% gather(camp,did,did:did35),
+  select(ggDatpDIDALL,se:se35) %>% gather(camp,se,se:se35) %>% select(se))
+
+ggDatPlotALL = ggDatPlotALL %>% mutate(LB = did - 1.96*se,UB = did + 1.96*se)
+
+#Notes:
+# ggDat contains the probabilities and logodds for varying levels of campaign values
+# use ggplot(ggDat,aes(age,probc1,color = contact)) + geom_line()
+
+# ggDatpDIDALL contains the difference  between the probabilities at different levels of campaign along with the standard errors
+
+# ggDatPlotALL melts the information from ggDatpDIDALL into a stacked format for ggplot
+# use ggplot(subset(ggDatPlotALL,camp %in% c('did1','did10')),aes(age,did,color=camp)) + geom_line() + theme_bw(15) + geom_ribbon(aes(ymin=LB,ymax=UB,fill=camp),alpha = .5)
+```
+
+## But the probabilities are non-linear!
+
+And they depend on the values of the **other variables**!
+
+```{r,echo=FALSE}
+ggplot(ggDat,aes(age,probc1,color = contact)) + geom_line() +
+  theme_bw(15) + ylim(c(0,.4)) + xlab('age') + 
+  ylab('Pr(y=1)') + ggtitle("Campaign = 1")
+```
+
+## Probabilities are non-linear
+
+```{r,echo=FALSE}
+ggplot(ggDat,aes(age,probc10,color = contact)) + geom_line() +
+  theme_bw(15) + ylim(c(0,.4)) + xlab('age') + 
+  ylab('Pr(y=1)') + ggtitle("Campaign = 10")
+```
+
+## Differences in Probabilites by "campaign" level
+
+$\Pr(y = 1|\text{telephone}) - \Pr(y = 1|\text{cellular})$
+
+```{r,echo=FALSE}
+ggplot(subset(ggDatPlotALL,camp %in% c('did1','did10')),aes(age,did,color=camp)) + geom_line() + theme_bw(15) + geom_ribbon(aes(ymin=LB,ymax=UB,fill=camp),alpha = .5) +
+  ylab("Pr(y|telephone)-Pr(y|cellular)") + 
+  scale_color_discrete(guide = guide_legend(title = "Campaign"),labels=c(1,10)) + 
+  scale_fill_discrete(guide = guide_legend(title = "Campaign"),labels = c(1,10)) + 
+  geom_hline(yintercept = 0)
+
+
+```
+
+## Logit vs Probit model
+
+In **logit**, we have:
+
+$$
+P(y_i = 1|X) = \frac{\exp (X\beta)}{1+\exp(X\beta)}
+$$
+In **probit**, we have:
+
+$$
+P(y_i = 1|X) = \Phi(X\beta)
+$$
+
+where $\Phi$ is the CDF for the standard normal distribution.
+
+This is simply an alternative way to translate $X\beta$ into a value between 0 and 1.
+
+## Marginal effects in probability models
+
+Generally, we have:
+
+$$
+\frac{\partial \Pr(y_i = 1|X_i)}{\partial X_{ij}} = F'(X_i\beta)\beta_j
+$$
+In words: the change in the probability that $y_i = 1$ with respect to a change in variable $j$ for observation $i$ from data matrix $X$ is the derivative of the link function $F$ multiplied by coefficient $j$.
+
+## Important note on marginal effects
+
+Since logit and probit are nonlinear models, the marginal effects depend on the value of $x$.
+
+Typically the marginal effects reported are either:
+
+1) averaged marginal effects across observations 
+
+2) the marginal effect for $\bar{x}$
+
+**Implication:** Be careful when interpreting coefficients! Recognize there are non-linearities.
+
+## Logit and probit marginal effects
+
+For logit:
+
+$$
+\frac{\partial \Pr(y_i = 1|X_i)}{\partial X_{ij}} = \frac{\exp(X_i\beta)}{1+\exp(X_i\beta)}\times\left[1 - \frac{\exp(X_i\beta)}{1+\exp(X_i\beta)}\right]\beta_j
+$$
+
+For probit:
+
+$$
+\frac{\partial \Pr(y_i = 1|X_i)}{\partial X_{ij}} = \phi(X_i\beta)\beta_j
+$$
+
+As with any nonlinear model, the marginal effects depend on the $x_i$ being evaluated.
+
+Let's try to break these down in `R`. It always looks more complicated than it is.
+
+## Confirm in R
+
+Using our marketing example from earlier, the marginal effect of **age** when
+
+- `contact` is 'cellular', `campaign` is 0, `age` is 30, `poutcome` is 'failure', and `marital` is 'divorced'
+
+```{r}
+j       = 6 #beta of interest (age)
+betahat = as.numeric(regBank$coefficients)
+xi      = c(1,0,0,0,0,30,0,0,0,0)
+logitfun = function(xb) {return(exp(xb)/(1+exp(xb)))}
+yhat = t(xi)%*%betahat
+
+#similar to earlier (~.00219)
+logitfun(yhat) * (1 - logitfun(yhat)) * betahat[j]
+```
+
+## Estimating probit
+
+In `glm` use `family=binomial(link='probit')`
+
+```{r,echo=FALSE}
+regBank_probit = 
+  glm(y~contact+campaign+poutcome+
+  age+marital+age*contact,
+  bank_train,family=binomial(link='probit'))
+tidy(regBank_probit) %>% mutate(estimate = round(estimate,2),
+                         statistic = round(statistic,2),
+                         p.value = round(p.value,3),
+                         std.error = NULL)
+```
+
+The probit regression coefficients give the change in the z-score for a one unit change in $x$
+
+## Probit marginal effects
+
+```{r}
+betahat = as.numeric(regBank_probit$coefficients)
+
+#close to logit
+dnorm(t(xi)%*%betahat) * betahat[j]
+```
+
+## Probit or logit?
+
+It depends on the data generating process, which of course is unknown.
+
+Logit tends to be more popular since the coefficients are interpreted in terms of the log-odds ratio.
+
+In addition, the logit model is the foundation for **discriminant analysis**, that is, predicting whether $y$ equals 0 or 1 based on $x$
+
+- The classic problem in machine learning is whether an email is spam or not based on characteristics of the email
+
+However, the probit model is motivated by being a **latent normal random variable** (more soon) and extends naturally to Tobit models
+
+- For this reason, economists tend to use probit
+
+## Random utility models
+
+A common implementation of logit and probit models is through the **additive random utility model**
+
+With two alternatives, each has its own utility:
+
+$$
+\begin{aligned}
+U_0 &= V_0 + \varepsilon_0 \\
+U_1 &= V_1 + \varepsilon_1
+\end{aligned}
+$$
+
+Where $V_0$ and $V_1$ are the *deterministic* components of utility, usually specified as $X\beta^A$ and $X\beta^B$, respectively.
+
+We observe $y = 1$ if $U_1 > U_0$
+
+## More on this
+
+$$
+\begin{aligned}
+\Pr(y=1) &=  \Pr(U_1>U_0)\\
+         &=  \Pr(V_1 + \varepsilon_1 > V_0 + \varepsilon_0)\\
+         &=  \Pr(V_1 - V_0 > \varepsilon_0 - \varepsilon_1) \\
+         &=  F(V_1-V_0)
+\end{aligned}
+$$
+Where $F()$ is the CDF of $\varepsilon_0 - \varepsilon_1$. This yields: $\Pr(y = 1) = F(X\beta)$ if $V_1 - V_0 = X\beta$.
+
+If the errors are assumed to be normal, the difference in errors is normal and we have the probit.
+
+If the errors are assumed to be Type 1 Extreme Value, the difference in errors leads to the logit.
+
+## Takeaways on logit and probit
+
+In non-linear models, make sure you clearly understand how the coefficients $\beta$ map $X$ to $y$ through the link function.
+
+Remember, the marginal effects depend on the value of $X$, use reasonable values of $X$ when estimating marginal effects (e.g., the average value of each $X$ variable).
+
+Interaction effects are tricky - the difference in probabilities can depend on where $X$ is evaluated.
+
+- Be aware of this issue and don't take coefficient estimates on interaction terms at face value
+
+- I recommend reading more about this on your own
+
+## Your turn: sports analytics
+
+You have data on NFL games between 2009 and 2017
+
+```{r}
+load("data/NFLgames2009to2017.Rdata")
+```
+
+## Some questions
+
+1) What is the probability that the "home" team wins?
+
+2) Does day of week (dow) influence the probability that a home team wins? What about month? Include both and compare the AIC to the AIC from an intercept only model.
+
+3) Pick a team, how does the probability of winning change when that team is the home team? If you don't have a favorite team, use the "NE" team, which stands for New England Patriots.
+
+4) Can you predict the score difference? This is what sports bettors call the "spread".
+
+# Heckman Selection Model
+
+## Overview of sample selection
+
+If a sample is based in part on the values of the dependent variable, estimates may be inconsistent
+
+Such a sample is a **selected sample**
+
+There are many ways that a selected sample may be generated:
+
+- **self-selection**: where the individual decides to participate in the activity of interest
+
+- **sample selection**: oversampling those who participate in the activity, an extreme case is where we only consider those who participate
+
+In either case, similar issues arise
+
+## Example 1
+
+I do research on loyalty programs.
+
+It is hard to measure the impact of the success of a loyalty program because of self-selection: those who join may anticipate increases in shopping behavior and that is why they joined.
+
+The effectiveness of the LP will be overstated.
+
+## Example 2
+
+Say you are interested in estimating a model to predict stock performance using the past 10 years of stock data.
+
+By only including stocks with a full 10 years of past data, you eliminate the companies who went bankrupt (and no longer trade), within the timeframe.
+
+## Example 3
+
+A classic example in economics is predicting income based on demographics.
+
+The challenge is we only see income for those that are actually working, and not income from those that choose not to work (but could earn an income nonetheless). 
+
+Our estimates are only for those that choose to work, and do not apply to the entire population.
+
+## Bivariate selection model
+
+Let $y^*_2$ denote the outcome of interest. In the standard Tobit model this is observed if it is greater than zero.
+
+We introduce a latent variable, $y^*_1$, where $y^*_2$ is observed if $y^*_1 > 0$.
+
+Example: $y^*_2$ is *income* and $y^*_1$ is the *decision to work or not*
+
+$$
+\begin{aligned}
+y^*_1 &= X_1\beta_1 + \varepsilon_1 \\
+y^*_2 &= X_2\beta_2 + \varepsilon_2
+\end{aligned}
+$$
+
+Note these are simply two regression models, with two sets of variables to estimate.
+
+Problems arise in estimating $\beta_2$ (our variables of interest) if $\varepsilon_1$ and $\varepsilon_2$ are correlated.
+
+## Implication of correlated errors
+
+$$
+\left[ \begin{array}{c}
+\varepsilon_1 \\ \varepsilon_2
+\end{array} \right]
+\sim N
+\left( \begin{array}{cc}
+1 & \rho \\
+\rho & 1
+\end{array} \right)
+$$
+
+
+$$
+\mathbb{E}[y_2|y^*_1 > 0] = X_2\beta_2 + \rho \lambda(X_1\beta_1)
+$$
+
+where $\lambda(z) = \phi(z)/\Phi(z)$, the inverse Mills ratio.
+
+Derivation can be found online (and not that important).
+
+## Heckman's two step estimator
+
+First, we recognize that a regression of $y_2$ on $X_2$ alone will result in incorrect $\beta_2$.
+
+Solution:
+
+1) Run a probit regression of $y_1 = X_1\beta_1$ to get $\hat{\beta_1}$
+
+2) Run a OLS regression of $y_2 = X_2\beta_2  + \rho \lambda(X_1 \hat{\beta_1})$
+
+The estimated coefficient of the inverse Mills ratio, $\hat{\rho}$, will indicate whether or not sample selection correction is needed.
+
+## Important notes
+
+There needs to be at least one variable in $X_1$ that is **not** in $X_2$
+
+- This means that there is some variable that influences selection but **does not** influence the outcome of interest
+
+- This is called the *exclusion restriction*
+
+Any other variable in $X_1$ (i.e., not for exclusion restrictions) should also be in $X_2$
+
+## Sample selection example
+
+```{r,warnings=FALSE,message=FALSE}
+library(sampleSelection)
+data(Mroz87)
+Mroz87 = Mroz87 %>% mutate(kids=(kids5 + kids618)>0)
+
+h = heckit(lfp  ~ age+I(age^2)+faminc+kids+educ,
+           wage ~ exper+I(exper^2)+educ+city,Mroz87)
+```
+
+## Output
+
+```{r,echo=FALSE}
+round(summary(h)$estimate[1:6,c(1,4)],4)
+
+round(summary(h)$estimate[7:12,c(1,4)],4)
+```
+
+## Confirm 'by hand'
+
+```{r}
+fs = glm(lfp ~ age + I(age^2) + faminc + kids + educ,
+         family = binomial(link = 'probit'),
+         data = Mroz87)
+
+yhat = predict(fs)
+imr  = dnorm(yhat)/pnorm(yhat)
+
+ss = lm(wage ~ exper + I(exper^2) + educ + city + 
+          imr,
+        data = Mroz87,
+        subset = lfp==1)
+```
+
+## Same as package
+
+```{r,echo=FALSE}
+tidy(fs) %>% select(term,estimate,std.error) %>% mutate(estimate = round(estimate,4),std.error=round(std.error,4))
+
+tidy(ss) %>% select(term,estimate,std.error) %>% mutate(estimate = round(estimate,4),std.error=round(std.error,4))
+```
+
+## Takeaways
+
+Logistic regression is the most popular way to model 0/1 outcomes
+
+- Remember that this model predicts the *log-odds*, conversion is needed to get to probabilities
+
+Sample selection is a major problem with observational data
+
+- The Heckman selection model is the most common way to determine if it is a major issue
+
+As always: try to focus on *when* and *why* to use a given model. There are plenty of packages to help with computation.
+
+# Tobit and Selection Models
+
+## Overview: incomplete data
+
+It is possible for the dependent variable to either be **incompletely observed** or observed in a **selected sample**.
+
+**Truncated** data: complete $y$ and $X$ information on only *some* of the observations. These observations are not included in the analysis *because* of the value of $y$
+
+- e.g., excluding certain observations based on some cutoff point
+
+## Censored data
+
+**Censored** data: complete $X$, but incomplete $y$. All of the observations are in the data, but we don't know the "true" $y$.
+
+- e.g., $y$ is "income", but is recorded at some capped value when it exceeds some threshold (say "> 100,000")
+
+The **Tobit model** is the leading model to accommodate these issues
+
+## Censoring example 1: speeding
+
+In the 1980s there was a federal law restricting speedometer readings to no more than 85 mph. 
+
+So if you wanted to try and predict a vehicle's top-speed from a combination of horse-power and engine size, you would get a reading no higher than 85, regardless of how fast the vehicle was really traveling.
+
+This is a classic case of right-censoring (censoring from above) of the data. 
+
+The only thing we are certain of is that those vehicles were traveling at least 85 mph.
+
+## Example 1: impact on regression
+
+```{r}
+set.seed(1)
+n = 100
+horsepower = runif(n,150,400)
+beta0 = 45
+beta1 = .13
+ystar     = beta0 + beta1 * horsepower + rnorm(n) 
+y         = ystar
+y[y > 85] = 85
+```
+
+## Censored at 85
+```{r,echo=FALSE}
+ggdat = data.frame(outcome=c(y,ystar),horsepower=c(horsepower,horsepower),
+                   type=c(rep("censored",n),rep("uncensored",n)))
+ggplot(ggdat,aes(x=horsepower,y=outcome,color=type)) + geom_point(alpha = .5) + 
+   geom_smooth(method = "lm", fill = NA) + theme_bw(15) + geom_hline(yintercept = 85)
+```
+
+## OLS and Tobit estimates
+
+Use `vglm` from the `VGAM` package for Tobit
+
+```{r}
+speed_dat = data.frame(y=y,horsepower=horsepower)
+
+#OLS
+outlm  =   lm(y ~ horsepower,data=speed_dat)
+
+#tobit
+outtob = vglm(y ~ horsepower,tobit(Upper = 85),
+              data=speed_dat,checkwz = FALSE)
+```
+
+```{r,echo=FALSE}
+data.frame(OLS = round(coef(outlm)[c(1,2)],2), 
+           Tobit = round(coef(outtob)[c(1,3)],2),
+           Truth = c(beta0,beta1))
+```
+
+## Tobit model
+
+The latent variable $y^*$ is linear in regressors:
+
+$$
+y^* = X\beta + \varepsilon
+$$
+
+where $\varepsilon \sim N(0,\sigma^2)$
+
+The observed data, $y$, is defined generally as 
+
+$$
+y =  \left\{
+\begin{aligned}
+y^* \text{ if } y^* > 0 \\
+-   \text{ if } y^* \le 0
+\end{aligned} \right.
+$$
+
+when the censor point equals 0.
+
+## Censoring example 3: academic aptitude
+
+Suppose we have a measure of academic aptitude (scaled 200-800) which we want to model using reading and math test scores, as well as, the type of program the student is enrolled in (academic, general, or vocational).
+
+The problem here is that students who answer all questions on the academic aptitude test correctly receive a score of 800, even though it is likely that these students are not ``truly'' equal in aptitude.
+
+The same is true of students who answer all of the questions incorrectly. All such students would have a score of 200, although they may not all be of equal aptitude.
+
+
+## Example 3: academic aptitude
+
+Our data has:
+
+`apt`: our dependent variable, academic aptitude
+
+`read`: reading score
+
+`math`: math score
+
+`program`: which program the student is in (academic, general, vocational)
+
+```{r}
+apt = read.csv("data/apt.csv")
+```
+
+## Censoring on the right
+
+```{r,echo=FALSE}
+ggplot(apt,aes(x=apt,fill=prog)) + stat_bin(alpha = .8,binwidth = 15) + theme_bw(15)
+```
+
+## Look into correlations using `GGally::ggpairs`
+
+```{r,echo=FALSE}
+ggpairs(apt[, c("read", "math", "apt")])
+```
+
+## Run a tobit with model
+
+```{r}
+tob1 = vglm(apt ~ read + math + prog, 
+            tobit(Upper = 800), 
+            data = apt)
+```
+
+## Coefficients
+
+Interpret in the same way as linear regression
+
+- The linear effect is on the *uncensored* latent variable, **not** the observed outcome
+
+- Note the second intercept is the SE of the regression (comes into play layer)
+
+```{r,echo=FALSE}
+tob1sum = coef(summary(tob1))
+round(cbind(tob1sum),2)
+```
+
+## Calculate 95% confidence intervals on the coefficients
+
+```{r}
+betahat  = coef(tob1)
+se       = sqrt(diag(vcov(tob1)))
+round(cbind(LL = betahat - qnorm(0.975) * se, 
+            UL = betahat + qnorm(0.975) * se),2)
+```
+
+## Why not just remove observations where `apt = 800`?
+
+```{r}
+tob_naive = lm(apt ~ read + math + prog,
+               data=apt,subset = apt < 800)
+```
+
+```{r,echo = FALSE}
+tob_naive_2 = lm(apt ~ read + math + prog,data=apt)
+```
+
+
+```{r,echo=FALSE}
+tidy(tob_naive) %>% mutate(LM = round(estimate,2),
+                           estimate = NULL,
+                           statistic = NULL,
+                           p.value = NULL,
+                           std.error = NULL,
+                           Tobit = round(tob1sum[-2,1],2))
+
+```
+
+## Interpreting Tobit coefficients
+
+In Tobit output, $\beta$ is the marginal effect on $y^*$ from $X$.
+
+The variable we want to explain is the observed outcome, $y$, not $y^*$.
+
+How do we estimate the expected value of $y$ as a function of $X$?
+
+## From our previous example:
+
+$$
+\begin{aligned}
+\mathbb{E}[y] &= \mathbb{E}(y^*|y^*\le800)\Pr(y^*\le800) + 800\Pr(y^* > 800) \\
+&= \mathbb{E}(y^*|y^*\le800)\Pr(\varepsilon \le800-X\beta) + 800\Pr(\varepsilon > 800-X\beta) \\
+& = \mathbb{E}(y^*|y^*\le800)\Phi\left(\frac{800-X\beta}{\sigma}\right)  + 800\left[1-\Phi\left(\frac{800-X\beta}{\sigma}\right)\right]
+\end{aligned}
+$$
+
+## Dealing with $\mathbb{E}(y^*|y^*\le800)$
+
+$$
+\begin{aligned}
+\mathbb{E}(y^*|y^*\le800) &= X\beta + \mathbb{E}(\varepsilon|\varepsilon \le 800 -X\beta) \\
+&= X\beta + \sigma\mathbb{E}\left(\frac{\varepsilon}{\sigma}|\frac{\varepsilon}{\sigma} \le \frac{800-X\beta}{\sigma}\right) \\
+&= X\beta + \sigma \frac{-\phi([800 - X\beta] / \sigma)}{\Phi([800 - X\beta]/ \sigma)} \\
+&= X\beta - \sigma\lambda([800 - X\beta]/\sigma)
+\end{aligned}
+$$
+
+Where $\lambda(c) = \phi(c)/\Phi(c)$ is called the **inverse Mills ratio**: the ratio between the standard normal pdf and the standard normal cdf, each evaluated at point $c$.
+
+## Simulate with N(0,1) if you are lost on the third line
+
+```{r}
+c = .4 #constant
+#E[Z|Z > c]
+dnorm(c)/(1-pnorm(c))
+
+#E[Z|Z <= c]
+-dnorm(c)/pnorm(c)
+```
+
+## Confirm with simulated data
+
+```{r}
+z = rnorm(100000)
+mean(z[z>c])
+mean(z[z<=c])
+```
+
+## Back to earth
+The probability that an observation is less than 800 is:
+
+$\Pr(y^* \le 800) = \Phi([800 - X\beta]/\sigma)$
+
+The conditional expectation of a censored observation is:
+
+$\mathbb{E}(y^*|y^*\le800) = X\beta - \sigma\lambda([800 - X\beta]/\sigma)$
+
+Finally, the unconditional expectation is:
+
+$\mathbb{E}[y] = \mathbb{E}(y^*|y^*\le800)\Pr(y^* \le 800) + 800(1-\Pr(y^* \le 800))$
+
+## Convert to R and everything is clear...
+
+```{r}
+yhat  = fitted(tob1)       #Xbeta
+sigma = exp(coef(tob1)[2]) #(Intercept):2
+
+ple800  = pnorm((800-yhat)/sigma)
+
+Eyle800 = yhat - sigma*dnorm((800-yhat)/sigma)/
+                        pnorm((800-yhat)/sigma)
+
+Ey      = Eyle800*ple800 + 800*(1-ple800)
+```
+
+## Visualizing
+
+```{r,echo=FALSE}
+n = nrow(apt)
+ggDat = data.frame(y = c(yhat,
+                         apt$apt,
+                         Ey),
+                   label = c(
+                     rep("E[y*]",n),
+                     rep("y",n),
+                     rep("E[y]",n)))
+ggDat = ggDat %>% arrange(label,y) %>% mutate(obs = c(1:n,1:n,1:n))
+
+ggplot(ggDat,aes(x=obs,y=y,color=label,group=label)) + 
+  geom_point(alpha = .8) + theme_bw(15)
+```
+
+## Formally: *right*-censored variables
+
+$y^* = \mu + \sigma \varepsilon$ with $\varepsilon \sim N(0,1)$
+
+$$
+y =  \left\{
+\begin{aligned}
+y^* \text{ if } y^* \le c \\
+c   \text{ if } y^* > c
+\end{aligned} \right.
+$$
+
+
+$$
+\begin{aligned}
+\mathbb{E}[y] &= \mathbb{E}[y^*|y^*\le c]\Pr(y^* \le c)+c\Pr(y^* > c)\\
+\mathbb{E}[y^*|y^*\le c] &= \mu - \sigma\lambda\left(\frac{c-\mu}{\sigma}\right)\\
+\Pr(y^* \le c) &= \Phi\left(\frac{c-\mu}{\sigma}\right)
+\end{aligned}
+$$
+
+## Formally: *zero*-censored variables
+
+$y^* = \mu + \sigma \varepsilon$ with $\varepsilon \sim N(0,1)$
+
+$$
+y =  \left\{
+\begin{aligned}
+y^* \text{ if } y^* > 0  \\
+0   \text{ if } y^* \le 0
+\end{aligned} \right.
+$$
+
+
+$$
+\begin{aligned}
+\mathbb{E}[y] &= \mathbb{E}[y^*|y^* > 0]\Pr(y^* > 0)\\
+\mathbb{E}[y^*|y^* > 0] &= \mu + \sigma\lambda\left(\frac{\mu}{\sigma}\right)\\
+\Pr(y^* > 0) &= \Phi\left(\frac{\mu}{\sigma}\right)
+\end{aligned}
+$$
+
+## Tobit takeaways
+
+The Tobit model is designed for situations with censored data
+
+- Remember that the model predicts the *latent* variable, some work is needed to get expected values within the observed range of data

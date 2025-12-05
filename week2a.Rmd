@@ -1,0 +1,33 @@
+---
+title: "Week 2: Transformations and Nonlinear Regression"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+---
+
+## What did we learn last week?
+
+## Why do we care about diagnostics?
+
+Short answer: your estimates will be wrong if the assumptions are violated
+
+- The estimates of your model depend on certain assumptions
+
+- If those assumptions are violated, the coefficient estimates are no longer accurate
+
+See `week2aExample.R`
+
+## Tips on the HW
+
+Structuring the analysis:
+
+1) Start with the goal of the analysis and primary findings
+
+2) Describe the data: means, sds, correlations, simple plots that might relate to primary findings
+
+3) Talk about the model results
+
+4) Use the model: estimate the impact, sensitivity analysis, managerial impact, etc.

@@ -1,0 +1,1104 @@
+---
+title: "Week 1: Introduction to R and Predictive Modeling"
+author: "MAST 6251"
+date: " "
+output: 
+  beamer_presentation:
+    includes:
+      in_header: header_pagenrs.tex
+---
+
+# Introduction
+
+## Today's objectives
+
+- Introduction to the class
+
+- The predictive modeling process
+
+- Regression review
+
+- Regression diagnostics
+
+- Practice
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE}
+library(tidyverse)
+library(broom)
+library(car)
+```
+
+## The big question
+
+Does this class give you the skills that will increase the probability that you will get a good job and also advance quickly in that job?
+
+## What I've discovered
+
+The ability to **clearly** explain how to **analyze** data is **highly valued** in the workplace
+
+Since the workplace changes at an increasing rate, you need skills that will remain relevant over time
+
+- How to **analyze data** and **make decisions**
+- Basic programming skills
+
+## The good news about this class
+
+- If you engage, you will get lots of practice developing these skills (analyzing, explaining, and programming)
+
+- If you engage at a **deep** level, you will be able to easily extend these skills on your own
+
+- I'll go over the basics, use the textbook (or Google) for technical details
+
+## Course objectives
+
+- Recognize that good data analysis is more than just estimating models
+    - Identify the problem through simple analyses
+    - Recognize which model best suits the situation
+    - Estimate the model
+    - Validate the model
+    - Make a decision using the model estimates
+
+- Build up your arsenal of techniques
+
+- Get comfortable coding
+    - You will never really understand something unless you've coded it yourself
+
+- Clearly communicate your approach
+    - Remember, asking questions in class is one way to see how well you can explain the concept!
+    
+## Homework and final exam
+
+Group homework assignments
+
+Individual final exam
+
+More details coming on each
+
+
+## How to succeed in this class
+
+- Dive into the code
+
+- Explain the concepts back to me (which counts for participation) or to others outside of class (which will make you sound smart)
+
+- Start talking! There are plenty of good statisticians, programmers, and data scientists out there, but not many that can succinctly explain their work or explain why one approach is preferred to another
+    - This is the key to advancing in your career
+
+- Come up with ideas, new approaches, and practice how you will explain a concept
+
+- Can you explain what regression is and why we use it? What is a standard error?
+
+## A caveat
+
+- Things change fast. My advice: be adaptable and evolve. If you are serious about data analytics you have to be willing to change.
+  - This is why I emphasize learning programming as much as techniques. Programming skills will never hurt, but focusing on mastering outdated methods will.
+
+- I try to focus on the techniques that are either foundational to more complex methods, are the best we've got, or have stood the test of time.
+
+## Other good books
+
+Additional statistical books:
+
+- *Using R for Introductory Econometrics* by Florian Hess
+
+- *Python Machine Learning* by Sebastian Raschka and Vahid Mirjalili
+
+These will help hone your softer skills:
+
+- *How to Win Friends and Influence People* by Dale Carnegie
+
+- *Win the Crowd: Unlock the Secrets of Influence, Charisma, and Showmanship* by Steve Cohen
+
+- *The Leadership Challenge* by James Kouzes and Barry Posner 
+
+- *The Cartoon Guide to Statistics* by Larry Gonick and Woollcott Smith
+
+## Let's go!
+
+- By now you should have read the syllabus carefully
+
+- Get the textbook ASAP if you haven't already: it will be helpful for this class and beyond
+
+- You are a graduate student, so it is really up to you how far you want to take this class
+
+- My suggestions:
+    - Come prepared
+    - Participate by asking questions
+    - Spend time with the code
+
+## My disclaimer...
+
+As an *active* student of this course, you have the right to stop me at
+any time and ask how what we are currently learning is relevant in
+the real world. If I do not have a good answer to your question, we
+will skip that topic.
+
+# Course Overview
+
+## This is a course on econometrics
+
+Econometrics uses statistical methods to estimate economic relationships 
+
+In a business setting, we are usually interested most in how a *firm's* decision appears to influence a *consumer's* action
+
+For example:
+
+- What happens when I increase prices?
+
+- Will customers respond differently to these ads?
+
+- What is the predicted demand over the next 5 years?
+
+## More simply
+
+Generally, that means **analyzing** data, **interpreting** results, and **making** decisions.
+
+This course is meant to augment **all** of these skills, not just analysis.
+
+**Important: the analysis is not the end goal, we are here to make decisions.**
+
+That being said, oftentimes the analysis is most technically challenging, so that is what we will spend *most* (but not all) of our time on.
+
+My job is to teach you new models, but my goal is to also to teach you *how to learn* new models - this way you can pick up new techniques on your own after the course is finished.
+
+## Where does the data come from?
+
+**Experimental data** comes from a controlled environment, where the analyst can randomly assigns treatments to subjects
+
+- e.g., A/B testing on websites
+
+**Observational data** occurs when the analyst is a passive collector of the data
+
+- e.g., BMW sales with buyer demographics
+
+## Setting up an analysis
+
+Angrist & Pishke suggest that you should be asking the following:
+
+1) What is the causal relationship of interest?
+
+2) What is the experiment that could be ideally used to capture the causal effect of interest?
+
+3) What is your identification strategy?
+
+4) What is your model of statistical inference?
+
+from *Mostly Harmless Econometrics*
+
+## Often, the ideal experiment is impossible or doesn't exist
+
+For example, if you want to understand the impact of a Loyalty Program on sales, ideally you would randomly enroll some people into the LP and not enroll others.
+
+But obviously this is hard to do, since the people that want to enroll will.
+
+The identification strategy revolves around how we can make inferences from observational data *as if* we had experimental data.
+
+## Simulating data
+
+Besides observational and experimental data, it is worth mentioning that in this course we can also rely on **simulated** data.
+
+I use this often to illustrate or verify statistical properties. Or to check that a model is doing what I think it should be doing.
+
+For instance, a statistical model is meant to represent the underlying **data generating process**. If we want to ensure it is correct, then simulate data and try to recover the parameters of interest (example coming).
+
+## Benefits of simulating data
+
+1) You will have a better understanding of the model or statistical properties
+
+2) This is how you check your code in more advanced models (is it doing what I think it is doing?)
+
+3) It's a cheap and easy way to make up data 
+
+## Simple example, verifying the Central Limit Theorem
+
+Remember, the CLT states that the sample mean $\bar{x}$ of a random variable $X$ is normally distributed around the population mean $\mu$ with standard deviation $\sigma/\sqrt{n}$. We estimate this with:
+
+$$
+\bar{x} \sim N(\bar{x},s/\sqrt{n})
+$$
+
+The best part about this theory is that it doesn't matter what distribution the random variable $X$ is coming from.
+
+## Simulate one sample from a uniform distribution
+
+```{r}
+#single simulated sample
+set.seed(1)
+n  = 50
+X1 = runif(n,1,10)
+
+#sample statistics
+xbar = mean(X1)
+s    = sd(X1)
+```
+
+## Sampling variation in $\bar{x}$
+
+The CLT suggests that the sampling variation in $\bar{x}$ should look like:
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE,fig.height=6.5}
+CLT_dat = data.frame(x=rnorm(2000,xbar,s/sqrt(n)),
+                     Category = rep("CLT",2000))
+ggplot(CLT_dat,aes(x=x)) +
+  geom_histogram(fill="dodgerblue") +
+  xlab(expression(bar(x))) + ylab("") + 
+  theme_bw(15)
+```
+
+## Confirm CLT by simulating many more samples
+
+```{r}
+#confirm CLT
+R    = 2000  #simulated samples
+X    = matrix(runif(n*R,1,10),n,R)
+
+#distribution of sample mean across simulations
+xbar_R = colMeans(X)
+```
+
+## Looks close
+
+The dashed red line is $\bar{x}$ from our one, observed sample.
+
+The solid line is the population mean.
+
+```{r,echo=FALSE,warning=FALSE,message=FALSE,fig.height=6}
+SIM_dat = data.frame(x=xbar_R,
+                     Category = rep("xbar_R",R))
+ggDat = rbind(CLT_dat,SIM_dat)
+
+ggplot(ggDat,aes(x=x,fill=Category)) +
+  geom_histogram(alpha = .6,position = "identity") +
+  xlab(expression(bar(x))) + ylab("") + 
+  theme_bw(15) + 
+  geom_vline(xintercept = (1+10)/2) + 
+  geom_vline(xintercept = xbar,color="red",lty="dashed")
+```
+
+## Let's start by talking about models
+
+$$
+y = f(X|\beta) + \varepsilon
+$$
+
+- An  outcome, $y$, is related to data, $X$, by some function $f()$
+
+- $\beta$ are the parameters of the model that map $X$ to $y$
+
+- The choice of the function is driven by theory or application
+
+- We recognize that the model will not be perfect, and there is unobserved variation to the analyst, captured in $\varepsilon$
+
+## Working in the general framework
+
+The challenges are:
+
+1) How to estimate $\beta$?
+
+2) Which functional form $f()$ should we take?
+
+3) What are the assumptions on the error terms $\varepsilon$?
+
+## Relating to linear regression
+
+The single equation regression model is by far the most common model:
+
+$$
+y = X\beta + \varepsilon
+$$
+
+- $f()$ is a linear function of $X$: $y = \beta_0X_0 + \beta_1X_1 + \ldots$
+
+- $\beta$ is estimated by minimizing the sums of squared residuals between $y$ and $\hat{y}$
+
+- The errors are assumed to be *independent* and *identically distributed*.
+
+# Regression Review
+
+## A quick recap on regression
+
+- You already took Managerial Statistics, so this will be quick
+
+- Basically this is so we are on the same page with notation and how to do things in R
+
+- Next week we will extend this framework to the **general** linear model
+
+## Linear models
+
+Many managerial problems involve a response of interest ($y$) and a set of covariates ($X$) to be used for prediction.
+
+Regression models the **conditional mean** for **$y$** given **$X$**.
+
+$$
+\mathbb{E}\left[y|X\right] = f(X\beta)
+$$
+$X = [1,x_1,x_2,...,x_p]$ is your matrix of covariates
+
+$\beta = [\beta_0,\beta_1,\beta_2,...,\beta_p]$ is the vector of coefficients
+
+The product $X\beta = x_0\beta_0 + x_1\beta_1 + x_2\beta_2 + ... + x_p\beta_p$
+
+Note that we use $x_0 = 1$ for the intercept
+
+## Quick note on matrix multiplication
+
+With $n$ observations and $k$ total coefficients, we have:
+
+$y$ is a vector of dimension $n \times 1$
+
+$X$ is a matrix of dimension $n \times k$
+
+$\beta$ is a vector of dimension $k \times 1$
+
+For matrix multiplication, the "inside" dimensions have to match, and result depends on the "outside" dimensions:
+
+$X\beta = (n \times k)(k \times 1) = (n \times 1)$
+
+So $\hat{y}$ is a vector (i.e., a matrix of 1 column) of length $n$
+
+## Example: housing prices from Zillow
+
+```{r, echo = FALSE, warning=FALSE}
+load("data/housing.Rdata")
+nh = nrow(housing)
+pricebar = mean(housing$Price)
+```
+
+- Random sample of `r nh` homes in Saratoga Springs, N.Y.
+- Approximately linear
+
+
+```{r,fig.height=4,fig.width=7,echo=FALSE}
+ggplot(housing,aes(x=as.factor(Bedrooms), y=Price)) %>%
+  + geom_boxplot(outlier.size=.5, size=.3) %>%
+  + scale_x_discrete("Bedrooms") + theme_bw(15)
+```
+
+## Marginal distribution of price
+
+The marginal mean is a simple number: `r paste("$",format(round(pricebar),format ="f",big.mark=","),sep="")`
+
+```{r, warning = FALSE,fig.height=4,fig.width=7,echo=FALSE}
+ggplot(housing,aes(x=Price)) + 
+  geom_histogram(binwidth = diff(range(housing$Price))/30) + theme_bw(15) +
+  geom_vline(xintercept = pricebar) 
+```
+
+## Conditional distribution
+
+Prices *conditional* on the number of bedrooms. Price tends to increase with the number of bedrooms.
+
+```{r,fig.height=4,fig.width=7,echo=FALSE}
+ggplot(housing,aes(x=as.factor(Bedrooms), y=Price)) %>%
+  + geom_boxplot(outlier.size=.5, size=.3) %>%
+  + scale_x_discrete("Bedrooms") + theme_bw(15)
+```
+
+## Guassian Linear Regression
+
+$$
+y|X \sim N(X\beta,\sigma^2)
+$$
+
+The conditional mean is $\mathbb{E}[y|X] = X\beta$
+
+With just one $X$ variable, we have *simple* linear regression
+
+$\mathbb{E}[y]$ increases by $\beta_1$ for every unit increase in $x_1$.
+
+```{r,fig.height=3,fig.width=6,echo=FALSE}
+beta0 = 2
+beta1 = 2.5
+simreg = data.frame(x = 0:3,y=beta0+beta1*0:3)
+ggplot(simreg,aes(x=x,y=y)) + geom_line() + 
+  ylim(0,max(simreg$y)) + xlim(0,3) + theme_bw() + 
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.border = element_blank(),
+        axis.line = element_line())+
+  #  geom_segment(x=1,y=0,xend=1,yend=beta0+beta1*1,linetype ="dashed")+
+  #  geom_segment(x=2,y=0,xend=2,yend=beta0+beta1*1,linetype ="dashed")+
+  geom_segment(x=2,y=beta0+beta1*1,xend=2,yend=beta0+beta1*2,linetype ="dashed",color="red")+
+  geom_segment(x=1,y=beta0+beta1*1,xend=2,yend=beta0+beta1*1,linetype ="dashed") +
+  geom_segment(x=0,y=0,xend=0,yend=beta0,linetype ="dashed",color="red") + 
+  geom_text(aes(x=.15,y = beta0/2),label ="beta[0]",parse = TRUE) + 
+  geom_text(aes(x=2.15,y = beta0 + beta1*1+ +beta1/2),label ="beta[1]",parse = TRUE)
+```
+
+## Estimating regression coefficients in R
+
+Use `glm` for regression, which stands for 'Generalized Linear Model'
+`reg = glm(y~ var1 + var2 + ... varP,data=mydata)`
+
+`lm` does the same, but `glm` is how we extend to logistic regression
+
+`y ~ a + b` is the 'formula' that defines your regression
+
+The object created, in this case `reg` is a list of useful things.
+
+- `summary(reg)` prints the usual regression output
+
+- `coef(reg)` gives coefficients
+
+- `predict(reg,newdata=mynewdata)` predicts (so long as `mynewdata` is in the exact same format)
+
+## Our regression
+
+What do these coefficients mean?
+
+```{r,echo=FALSE,warning=FALSE}
+reg = glm(Price~Bedrooms,data=housing)
+#preferred to summary(reg) for presentations 
+tidy(reg) %>%
+  select(-statistic) %>%
+  mutate(estimate = round(estimate),
+         std.error = round(std.error),
+         p.value = round(p.value,4))
+```
+
+## Standard errors
+
+- Remember that the data you observed (and therefore use to estimate your model) is just **one** sample of **many** potential samples
+
+- That means that if you drew another sample, your estimates are likely to be different
+
+- The **standard error** is the *estimated* standard deviation of the statistic across unobserved samples
+
+## Regression SE example
+
+```{r}
+beta = c(2,6) #true int/slope
+ssq  = 4      #true var
+n   = 100     #sample size
+
+#Make many samples and estimate slope
+S = 1000
+beta1hat = rep(NA,S)
+for(s in 1:S){
+  X = cbind(1,runif(n))
+  y = X%*%beta + rnorm(n,0,sqrt(ssq))
+  beta1hat[s] = (solve(t(X)%*%X)%*%t(X)%*%(y))[2]
+}
+```
+
+## Compare SE($\beta_1$) with simulated SD($\beta_1$)
+
+```{r}
+tidy(lm(y~X-1))[2,]
+sd(beta1hat)
+```
+
+## Histogram of simulated $\beta_1$
+```{r}
+hist(beta1hat)
+```
+
+## p-values
+
+- Again, the sample you observe is just one of many potential samples you could have observed
+
+- Naturally, there will be variation across samples
+
+- The p-value represents the probability of observing the estimate we did *if* the true statistic was some other *hypothesized* value
+
+- Most statistical output sets the hypothesized value to equal zero
+
+## p-values: interpretation
+
+- For example, if a regression coefficient estimate has a p-value of .02, that means that in the long run only 2% of the samples will lead to an estimate at least this extreme **if the true population coefficient value is zero**
+
+- In other words, it is highly unlikely that we would observe this estimate if the true population statistic is 0
+
+## Hypothesis testing
+
+- p-values are used in hypothesis testing
+
+- Here we set the null hypothesis and an alternative. From that we get the p-value (same interpretation as before)
+
+- Just standardize to get the test statistic: $(H_a - H_0)/se(\beta)$ and see where that test statistic falls on the appropriate distribution (e.g., $t$-distribution for regression coefficients)
+
+## Hypothesis testing: $\alpha$
+
+- We also set alpha ($\alpha$), which represents the "significance" of the test.
+
+- For example, when $\alpha$ is set to .05, we are willing to be wrong 5% of the time, meaning that 5% of the time we will reject the null hypothesis when it is in fact true.
+
+  - In other words, we **think** that $\beta$ is different from zero when in fact it probably is not.
+
+- If the p-value is less than alpha, we reject the null. Usually $\alpha$ is set to .05 but it depends on the context.
+
+## Our regression
+
+Everything clear?
+
+- What does the standard error mean?
+
+- How do you interpret the p-value?
+
+- What hypothesis test is being conducted in this output?
+
+```{r,echo=FALSE}
+tidy(reg) %>%
+  select(-statistic) %>%
+  mutate(estimate = round(estimate),
+         std.error = round(std.error),
+         p.value = round(p.value,4))
+```
+
+
+## Interactions
+
+An **interaction** term is the coefficient on the product of two covariates.
+
+The effect of one variable *depends* on the value of another variable.
+
+$$
+\mathbb{E}\left[y|X\right] = \beta_0 + \beta_1x_1 + \beta_2x_2 + \beta_3x_1x_2
+$$
+Notice that when, say, $x_1$ increases by 1 unit, $\mathbb{E}[y]$ increases by $\beta_1 + \beta_3x_2$.
+
+Interactions are often central to business questions.
+
+- Does price sensitivity *depend* on brand?
+
+- Does the age of the consumer *affect* the effectiveness of different types of ads?
+
+## Interactions in R: use *
+
+Housing data: does the size of the house influence the impact of number of bedrooms?
+
+Interpret this:
+```{r}
+regInt = glm(Price~Bedrooms*Area,data=housing)
+```
+
+```{r, echo=FALSE}
+tidy(regInt) %>%
+  select(-statistic) %>%
+  mutate(estimate = round(estimate,2),
+         std.error = round(std.error,2),
+         p.value = round(p.value,4))
+```
+
+## Explanation of interaction
+
+The effect of additional space is greater in houses with more bedrooms.
+
+In other words, each additional square footage (area) increases the price *at a greater rate* when there are 4 bedrooms versus 2 bedrooms (notice the slope is steeper in the '4-bedroom' group)
+
+```{r,echo=FALSE,fig.height=3,fig.width=6}
+plotData = data.frame(Bedrooms = quantile(housing$Bedrooms,c(.1,.1,.9,.9)),
+                      Area    = quantile(housing$Area,c(.1,.9,.1,.9)))
+plotData$Prediction = as.numeric(predict(regInt,plotData))
+plotData$Bedrooms   = factor(plotData$Bedrooms)
+ggplot(plotData,aes(x=Area,y=Prediction,color=Bedrooms)) + 
+  geom_line() + theme_bw(15) + xlab("Area (sf)") + ylab("Predicted Price ($)")
+```
+
+## Simulating regression data
+
+It is important that you understand the underlying **data generating process**
+
+Remember, your model assumes that the data generating process works in a particular way
+
+To make sure your estimates are sound, you should be able to simulate your own data and then recover the parameters
+
+Again, this will matter more if you need to develop your own estimation methods
+
+## Simple Example: Regression
+
+Our model is $y = X\beta + \epsilon$ where $\epsilon \sim N(0,\sigma^2)$
+
+We are trying to estimate $\beta$ and $\sigma^2$
+
+```{r}
+beta_0  = 3 #population intercept
+beta_1  = 6 #population slope
+sigmasq = 4 #dispersion around E[y|x]
+n = 1000    #number of observations to simulate
+
+#join the true intercept and slope
+beta = c(beta_0,beta_1)
+
+#simulated X and y data
+X = cbind(1,runif(n))
+y = X%*%beta + rnorm(n,0,sd=sqrt(sigmasq))
+```
+
+## See if you recovered the estimates
+
+```{r}
+reg = lm(y~X - 1)
+#subtract 1 since our X already has an intercept
+tidy(reg) %>%
+  mutate(estimate = round(estimate,2),
+         std.error = round(std.error,2),
+         statistic = round(statistic,2),
+         p.value = round(p.value,4))
+```
+
+## Here's the estimated variance
+
+```{r}
+glance(reg) %>% select(sigma) %>% 
+  mutate(sigmasq = round(sigma^2,2)) %>% 
+  select(sigmasq)
+```
+
+## In matrix form
+
+These are the matrix solutions to linear regression slope and variance estimates:
+
+$$
+\hat{\beta} = (X'X)^{-1}X'y
+$$
+
+$$
+\hat{\sigma}^2 = \frac{\sum_i (y_i - \hat{y}_i)^2}{n-p-1}
+$$
+
+## Confirm in R
+
+```{r}
+#betahat
+betahat = solve(crossprod(X))%*%t(X)%*%y
+round(betahat,2)
+
+#sigma squared
+yhat  = X%*%betahat
+ressq = sum((y - yhat)^2)
+round(ressq/(n-ncol(X)),2)
+```
+
+# Regression Diagnostics
+
+## Formal assumptions on the OLS regression
+
+This is the simplest example of linear regression, with the following assumptions:
+
+1) Specification: the data generating process is $y = X\beta + \varepsilon$
+
+2) Independence: Data are independent over $i$ with $\mathbb{E}[\varepsilon|X] = 0$ and $\mathbb{E}[\varepsilon\varepsilon'|X] = \Omega = \text{Diag}[\sigma_i^2]$
+
+3) Identifiable: The matrix $X$ is of full rank such that $X\beta^{(1)} = X\beta^{(2)} iff \beta^{(1)} = \beta^{(2)}$
+
+4) $(X'X)^{-1}$ exists and is finite nonsingular. This is required for the consistency result (#5).
+
+5) Consistency: $\hat{\beta}$ is consistent for $\beta$ and the sampling distribution is normally distributed.
+
+## Checking assumptions
+
+In reality, the common problems you encounter are:
+
+1) Non-linear relationship between $y$ and $X$
+
+2) Correlation of error terms $\varepsilon$
+
+3) Non-constant variance
+
+4) Outliers
+
+5) High leverage points
+
+6) Collinearity between $X$ variables
+
+**Important:** there are dozens of diagnostic tests that can be run on regression, and there is little consensus on what is the best approach
+
+## An example
+
+```{r}
+library(car)
+out = lm(mpg~disp+hp+wt+drat, data=mtcars)
+
+tidy(out) %>% mutate_at(-1,round,2)
+```
+
+## 1: Is the relationship between $y$ and $X$ linear?
+
+Use **residual versus fitted plots**, where the 'residual' $e = y-\hat{y}$ and the 'fitted' is simply $\hat{y}$
+
+Less common: Look at the relationship beween *each* $X$ and the residuals:
+
+In a **simple** regression, just look at the scatterplot between the residuals $e$ and the one $X$ variable
+
+In **multiple** regression use a **partial residual plot**, which shows the relationship between $e$ and a single independent variable *given the other variables in the model*:
+
+$$
+e + \hat{\beta}_kX_k \sim X_k
+$$
+
+## Checking linearity in R (partial residual plot)
+
+```{r,warning=FALSE}
+crPlots(out)
+```
+
+## Confirm first plot with R
+
+```{r,warning=FALSE}
+df = data.frame(x = mtcars$disp,
+                y=out$residuals + 
+                  out$coefficients[2]*mtcars$disp)
+
+prPlot1 = ggplot(df,aes(x,y)) + geom_point() + 
+  geom_smooth(se=FALSE) + 
+  geom_smooth(method ="lm",linetype="dashed",se=FALSE)
+```
+
+## Confirm first plot with R
+
+```{r,echo=FALSE,message=FALSE}
+prPlot1
+```
+
+## Definitely linear
+
+```{r}
+n    = 1000
+X    = cbind(1,runif(n))
+beta = c(2,3)
+y    = X%*%beta + rnorm(n)
+
+out_l1 = lm(y~X-1)
+```
+
+## Linear residual vs fitted plot
+
+```{r}
+plot(out_l1,which = 1)
+```
+
+
+## Definitely non-linear
+
+```{r}
+n    = 100
+X    = cbind(1,runif(n))
+beta = c(2,3)
+y    = exp(X%*%beta) + rnorm(n)*X[,2]*10
+
+out_nl = lm(y~X-1)
+```
+
+## Non-linear residual vs fitted plot
+
+```{r}
+plot(out_nl,which=1)
+```
+
+## 2: Correlated errors
+
+**Independent** errors mean that the value of $\varepsilon_i$ is not at all indicative of $\varepsilon_{i+1}$
+
+  - Or, there is **no autocorrelation** in the errors
+
+Why does this matter? It messes up the standard error calcuations: if the errors are correlated, the errors will be too narrow
+ 
+ - Increasing the chance of something being "significant" when in truth it is not
+
+This is confirmed by looking at the autocorrelations, or more formally running a Durbin-Watson test
+
+## Checking independence with autocorrelations
+
+```{r}
+acf(out$residuals)
+```
+
+## Checking independence with Durbin-Watson statistic
+
+The Durbin-Watson statistic is always between 0 and 4, where 2 means there is no autocorrelation
+
+Less than 2 indicates *positive* autocorrelation (more common): errors tend to move in the same direction.
+
+Greater than 2 indicates *negative* autocorrelation: an error of a given sign tends to be followed by an opposite sign.
+
+## Our example
+
+```{r}
+durbinWatsonTest(out)
+```
+
+The D-W statistic is close to 2, and the correlation between errors is around .1
+
+Given the p-value, we fail to reject the null hypothesis that there is zero autocorrelation (that is, $\rho = 0$ cannot be rejected)
+
+In other words, these errors appear independent
+
+## 3: Non-constant variance
+
+The error terms need to exhibit constant variance, called **homoskedasticity**
+
+The most common issue is that variance increases with the value of the response
+
+ - This results in a funnel shape in the residuals versus fitted plot
+ 
+Usually fixed by transforming $y$
+
+
+## From before:
+
+```{r}
+plot(out_nl,which=1)
+```
+
+## Try a $\log(y)$ transformation
+
+```{r}
+out_nl_trans = update(out_nl,log(y)~.)
+plot(out_nl_trans,which=1)
+```
+
+
+## 4 and 5: Checking for outliers and high leverage points
+
+**Outliers** are unusual predicted values of $y$
+
+ - Identified through residual plots
+ 
+ - Often an incorrect data point, so remove it
+ 
+Observations with **high leverage** have an unusual value of $X$
+
+ - High leverage points can severely influence the slope of the fitted line
+
+My advice: thoroughly check the data for outliers before estimating any model
+
+## Use Cook's distance to measure the impact of each observation
+
+**Cook's distance** is calculated for each observation, and is defined as the sum of all changes in the model when a given observation is removed
+
+Points with large a Cook's distance should be examined more closely (and potentially removed)
+
+- Probably best to use this metric as a guide, and then rely on judgment and the situation to see what should be done with the observation
+
+- Obviously, if the data looks like an error it should be removed
+
+## How large is "large"?
+
+Rough rules of thumb for an "influential" point:
+
+- More than $4/n$
+
+- Cook's distance greater than 1, but .5 should be investigated too
+
+- 50th quantile of $F$ distribution with $n,n-k$ degrees of freedom: qf(.5,n,k)
+
+Basically, very little consensus
+
+## Plotting Cook's distances: `cooks.distance(out)`
+
+```{r,echo=FALSE}
+n = nrow(mtcars)
+k = length(out$coefficients)
+barplot(cooks.distance(out),las=2)
+abline(h = 4/n,lty=2)
+```
+
+## 6: Are the variables in $X$ highly correlated?
+
+When $X$ variables are perfectly correlated ($|\rho| = 1$), $X$ no longer is of full rank and $\hat{\beta}$ cannot be estimated
+
+- The model is *unidentified* because different values of $\beta$ can get the exact same predictions for $\hat{y}$ (and therefore the same minimum sums of squared residuals)
+
+- This is usually the result of user error (e.g., creating $k$ dummy variables for $k$ categories)
+
+## More common situation...
+
+If there is a strong amount of correlation between two variables it will be difficult estimate the effect of each variable individually
+
+- This results in large standard errors
+
+- In other words, we can't really tell the impact of changes in $x_1$ because it moves so closely with $x_2$
+
+## Variance Inflation Factor (VIF)
+
+A formal test of multicollinearity is the **variance inflation factor**:
+
+$$
+VIF_k = \frac{1}{1-R_k^2}
+$$
+
+Where $R_i^2$ is the *coefficient of determination*, or the $R^2$ from a regression of the $k$th coefficient against all other variables.
+
+Different cutoffs are used, generally > 5 should be investigated.
+
+## Confirm in R
+
+```{r}
+vif(out) #from car package
+
+#replicate first one
+out_ex1 = lm(disp~hp+wt+drat,data=mtcars)
+1/(1-summary(out_ex1)$r.squared)
+```
+
+## Check scatterplot between correlated variables: `disp ~ wt`
+
+```{r,echo=FALSE}
+ggplot(mtcars,aes(wt,disp)) + geom_point() + theme_bw(15)
+```
+
+## Solutions for multicollinearity
+
+Lots of options out there, but really it comes down to:
+
+1) Dropping redundant variables
+
+2) Combining redundant variables into a single measure (see principal components regression)
+
+## Summary: clean the data and then use residuals vs. fitted plots
+
+First, run descriptive stats on the data to check for outliers in both $X$ and $y$
+
+ - Do the values make sense? Can there be negative numbers? What is the range of the data?
+
+Then, after running a regression look at the *residuals vs. fitted* plot to check for:
+
+1) Linearity: do the points bounce randomly around 0?
+
+2) Constant variance: is the band around 0 constant?
+
+3) Outliers: do any residuals stand out?
+
+## Checking the Zillow Data
+
+Let's work through the Zillow data as an example.
+
+Our linear model is specified as:
+
+$$
+\text{price} = \beta_0 + \beta_1\text{bedrooms} + \beta_2\text{area} + \beta_3\text{interaction} + \varepsilon
+$$
+where $\varepsilon \sim N(0,\sigma)$
+
+```{r}
+out = lm(Price~Bedrooms*Area,housing)
+```
+
+## Residual vs. Fitted
+
+```{r}
+plot(out,which=1)
+```
+
+## Prices are right skewed
+
+```{r, warning = FALSE,fig.height=4,fig.width=7,echo=FALSE}
+ggplot(housing,aes(x=Price)) + 
+  geom_histogram(binwidth = diff(range(housing$Price))/30) + theme_bw(15) 
+```
+
+## Common solution is to take the natural log of $y$
+
+```{r,warning=FALSE,message=FALSE,fig.height=4,fig.width=7,echo=FALSE}
+ggplot(housing,aes(x=log(Price))) + geom_histogram() + theme_bw(15) + 
+  xlab("log(Price)")
+```
+
+## Try the transformation
+
+```{r}
+out2 = lm(log(Price)~Bedrooms*Area,housing)
+```
+
+We'll talk about this more next week, but be careful with coefficient interpretation.
+
+## Looks a bit better
+
+```{r}
+plot(out2,which=1)
+```
+
+## What about multicollinearity?
+
+```{r}
+vif(out2)
+```
+
+## Relationship between bedrooms and area
+
+Are they redundant? Should they be collapsed?
+
+```{r,echo=FALSE}
+ggplot(housing,aes(Bedrooms,Area)) + geom_point()
+```
+
+## Any outliers?
+
+Check out observations 103, 719, and 786
+
+```{r,echo=FALSE}
+plot(out2,which=4)
+```
+
+## What do you think?
+
+```{r}
+ind = c(103,719,786)
+housing[ind,]
+```
+
+## A quick note on assessing model fit
+
+For linear regression, typically use $R^2$
+
+Other options that are more general:
+
+1) Mean Squared Error (MSE): $\frac{1}{n}\sum_{i=1}^n (y_i - \hat{y}_i)^2$
+
+2) Root Mean Squared Error (RMSE): $\sqrt{\frac{1}{n}\sum_{i=1}^n (y_i - \hat{y}_i)^2} = \sqrt{MSE}$
+
+When comparing models, look for the one with the smallest error
+
+# Your Turn: Advertising Data
+
+## Advertising data
+
+On Canvas under "Data"
+
+```{r}
+Advertising = read.csv("data/Advertising.csv")
+```
+
+Sales of a product and ad budgets (TV, radio, newspaper) in 200 markets
+
+## Your task
+
+Take a few minutes to answer these questions:
+
+1) Is there a relationship between sales and budgets?
+
+2) How strong is the overall relationship?
+
+3) Which media is most important?
+
+4) Is the relationship linear?
+
+5) What about interactions?
+
+6) Asses model fit with MSE and RMSE
+
+7) What is the problem with this data? Hint: this answer is hard.
+
+## Recap from this class (i.e., stuff for the final)
+
+By the start of next week, you should be:
+
+1) **Very** comfortable with linear regression
+- Interpretation of R-squared, SEs, p-values, hypothesis testing, assumptions
+
+2) Familiar with the common diagnostics
+
+- What are the issues? Can you identify them? What are some ways to fix it?
+
+- Next week we will talk about transformations to fix non-linear relationships 
+
+## Takeaways
+
+Oftentimes the decision won't be clear on how to proceed with an analysis.
+
+It is up to you, as the analyst, to understand the implications of transforming data, changing variables, removing observations, or changing the model specification.
+
+The key is to learn how to use the diagnostics in tandem to make the **most appropriate decision** in order to maintain the **integrity** of the analysis.
+
+Are your adjustments **reasonable** and **sound** given the objective of the analysis? Can they be justified?
